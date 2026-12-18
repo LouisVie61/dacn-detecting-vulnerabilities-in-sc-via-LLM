@@ -2,48 +2,16 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
 
-from vulnscan.domain.entities.contract import SourceFile
 from vulnscan.domain.entities.finding import Finding, UngroundedFinding
 from vulnscan.domain.value_objects.compilation.compile_status import CompilationResult
-
-
-class ScanStep(StrEnum):
-    """Steps of one scan, in execution order."""
-
-    COMPILE = "compile"
-    STATIC_ANALYSIS = "static_analysis"
-    REASONING = "reasoning"
-    VERIFICATION = "verification"
-    REPORT = "report"
-
-
-class StepStatus(StrEnum):
-    PENDING = "pending"
-    RUNNING = "running"
-    DONE = "done"
-    SKIPPED = "skipped"
-    FAILED = "failed"
+from vulnscan.domain.value_objects.scanning.step_record import ScanStep, StepRecord, StepStatus
+from vulnscan.domain.value_objects.source.code_bundle import SourceFile
 
 
 class ScanStatus(StrEnum):
     RUNNING = "running"
     DONE = "done"
     FAILED = "failed"
-
-
-@dataclass(frozen=True, slots=True)
-class StepRecord:
-    step: ScanStep
-    status: StepStatus = StepStatus.PENDING
-    started_at: datetime | None = None
-    finished_at: datetime | None = None
-    detail: str = ""
-
-    @property
-    def duration_seconds(self) -> float | None:
-        if self.started_at is None or self.finished_at is None:
-            return None
-        return (self.finished_at - self.started_at).total_seconds()
 
 
 def _initial_steps() -> dict[ScanStep, StepRecord]:

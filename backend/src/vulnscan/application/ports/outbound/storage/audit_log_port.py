@@ -10,6 +10,9 @@ AuditAction = Literal[
     "report.viewed",
     "report.exported",
     "input.deleted",
+    "history.viewed",
+    "request.rejected",
+    "llm.called",
 ]
 
 

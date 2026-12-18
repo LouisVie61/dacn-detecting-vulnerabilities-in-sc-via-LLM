@@ -19,10 +19,11 @@ from vulnscan.application.ports.outbound.analysis.static_analyzer_port import (
     StaticAnalysisFailed,
     StaticAnalyzerPort,
 )
-from vulnscan.domain.entities.contract import CodeBundle
-from vulnscan.domain.entities.finding import Finding, FixCheck
+from vulnscan.domain.entities.finding import Finding
 from vulnscan.domain.errors import InvalidFixEdits
 from vulnscan.domain.services.fix_edits import apply_fix_edits, removed_guards, unified_diff
+from vulnscan.domain.value_objects.fix.fix_edit import FixCheck
+from vulnscan.domain.value_objects.source.code_bundle import CodeBundle
 
 
 class _Baseline:

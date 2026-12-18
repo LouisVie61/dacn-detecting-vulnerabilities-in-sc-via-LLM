@@ -5,7 +5,6 @@ Changing prompt text or schema requires bumping PROMPT_VERSION; the run log reco
 
 from collections.abc import Mapping
 
-from vulnscan.domain.entities.contract import CodeBundle
 from vulnscan.domain.value_objects.assessment.severity import Severity
 from vulnscan.domain.value_objects.assessment.vulnerability_class import VulnerabilityClass
 
@@ -162,14 +161,3 @@ FINDINGS_SCHEMA: Mapping[str, object] = {
     },
     "required": ["findings"],
 }
-
-
-def build_user_message(bundle: CodeBundle) -> str:
-    parts = [f"Main file: {bundle.main_path}", ""]
-    for source in bundle.files:
-        parts.append(f"=== File: {source.path} ===")
-        lines = source.lines()
-        width = len(str(len(lines)))
-        parts.extend(f"{i:>{width}} | {line}" for i, line in enumerate(lines, start=1))
-        parts.append("")
-    return "\n".join(parts)

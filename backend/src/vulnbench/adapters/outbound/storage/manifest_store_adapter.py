@@ -16,7 +16,7 @@ from vulnbench.application.dto.benchmark import BenchmarkManifest, ManifestSampl
 from vulnbench.application.ports.outbound.manifest_store_port import (
     ManifestIntegrityError,
 )
-from vulnbench.domain.entities.benchmark_sample import BenchmarkSample, GroundTruthLabel
+from vulnbench.domain.entities.benchmark_sample import BenchmarkSample
 from vulnbench.domain.value_objects.dataset_layer import (
     CutoffSide,
     DatasetLayer,
@@ -24,8 +24,9 @@ from vulnbench.domain.value_objects.dataset_layer import (
     LabelOrigin,
     SampleVariant,
 )
-from vulnscan.domain.entities.contract import SourceFile
+from vulnbench.domain.value_objects.ground_truth_label import GroundTruthLabel
 from vulnscan.domain.value_objects.assessment.vulnerability_class import VulnerabilityClass
+from vulnscan.domain.value_objects.source.code_bundle import SourceFile
 
 FORMAT_VERSION = 1
 

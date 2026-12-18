@@ -90,7 +90,18 @@ type = "forbidden"
 source_modules = ["vulnscan.domain", "vulnscan.application"]
 forbidden_modules = [
     "pydantic", "slither", "crytic_compile", "solc_select", "google", "typer", "dotenv", "jinja2",
-    "fastapi", "starlette", "uvicorn",
+    "fastapi", "starlette", "uvicorn", "httpx",
+]
+
+[[tool.importlinter.contracts]]
+name = "Outbound adapters do not call each other"
+type = "independence"
+modules = [
+    "vulnscan.adapters.outbound.compilation",
+    "vulnscan.adapters.outbound.llm",
+    "vulnscan.adapters.outbound.reporting",
+    "vulnscan.adapters.outbound.static_analysis",
+    "vulnscan.adapters.outbound.storage",
 ]
 
 [[tool.importlinter.contracts]]
@@ -134,7 +145,22 @@ type = "forbidden"
 source_modules = ["vulnbench.domain", "vulnbench.application"]
 forbidden_modules = [
     "pydantic", "slither", "crytic_compile", "solc_select", "google", "typer", "dotenv", "jinja2",
-    "fastapi", "starlette", "uvicorn",
+    "fastapi", "starlette", "uvicorn", "httpx",
+]
+
+[[tool.importlinter.contracts]]
+name = "Benchmark adapters do not call the system's adapters"
+type = "forbidden"
+source_modules = ["vulnbench.adapters"]
+forbidden_modules = ["vulnscan.adapters"]
+
+[[tool.importlinter.contracts]]
+name = "Benchmark outbound adapters do not call each other"
+type = "independence"
+modules = [
+    "vulnbench.adapters.outbound.llm",
+    "vulnbench.adapters.outbound.source",
+    "vulnbench.adapters.outbound.storage",
 ]
 
 [[tool.importlinter.contracts]]

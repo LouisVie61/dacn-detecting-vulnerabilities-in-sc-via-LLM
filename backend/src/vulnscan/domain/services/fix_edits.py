@@ -6,8 +6,8 @@ import re
 from collections import Counter
 from collections.abc import Sequence
 
-from vulnscan.domain.entities.finding import FixEdit
 from vulnscan.domain.errors import InvalidFixEdits
+from vulnscan.domain.value_objects.fix.fix_edit import FixEdit
 
 
 def apply_fix_edits(content: str, edits: Sequence[FixEdit]) -> str:

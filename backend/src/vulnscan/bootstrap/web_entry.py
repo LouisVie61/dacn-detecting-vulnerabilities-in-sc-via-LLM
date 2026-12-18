@@ -24,6 +24,7 @@ def build_web_app(
         report=container.get_report,
         export=container.export_report,
         history=container.list_scans,
+        actions=container.record_action,
     )
     app = create_app(
         services,
@@ -41,8 +42,9 @@ def main() -> None:
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
     settings = load_settings()
-    app, _ = build_web_app(settings, build_container(settings))
-    uvicorn.run(app, host=settings.web_host, port=settings.web_port)
+    app, _ = build_web_app(settings, build_container(settings, trace_default="steps"))
+    # No per-request access log: the UI polls every second. User actions show as [audit] lines.
+    uvicorn.run(app, host=settings.web_host, port=settings.web_port, access_log=False)
 
 
 if __name__ == "__main__":

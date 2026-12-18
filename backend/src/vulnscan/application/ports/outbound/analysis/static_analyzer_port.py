@@ -1,8 +1,8 @@
 from collections.abc import Sequence
 from typing import Protocol
 
-from vulnscan.domain.entities.contract import CodeBundle
 from vulnscan.domain.entities.finding import Finding
+from vulnscan.domain.value_objects.source.code_bundle import CodeBundle
 
 
 class StaticAnalysisFailed(Exception):

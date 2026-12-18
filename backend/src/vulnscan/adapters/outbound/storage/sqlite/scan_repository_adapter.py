@@ -11,14 +11,9 @@ from sqlite3 import Connection, Row
 from vulnscan.adapters.outbound.storage.sqlite import scan_codec as codec
 from vulnscan.adapters.outbound.storage.sqlite.database import connect, migrate
 from vulnscan.application.ports.outbound.storage.scan_repository_port import ScanPage
-from vulnscan.domain.entities.contract import SourceFile
-from vulnscan.domain.entities.scan_run import (
-    ScanRun,
-    ScanStatus,
-    ScanStep,
-    StepRecord,
-    StepStatus,
-)
+from vulnscan.domain.entities.scan_run import ScanRun, ScanStatus
+from vulnscan.domain.value_objects.scanning.step_record import ScanStep, StepRecord, StepStatus
+from vulnscan.domain.value_objects.source.code_bundle import SourceFile
 
 SourceLoader = Callable[[str, str], str | None]
 

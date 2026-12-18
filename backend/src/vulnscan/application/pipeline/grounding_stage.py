@@ -2,10 +2,10 @@
 
 from collections.abc import Sequence
 
-from vulnscan.domain.entities.contract import CodeBundle
 from vulnscan.domain.entities.finding import Finding, UngroundedFinding
 from vulnscan.domain.services.grounding_rules import ungrounded_reason
 from vulnscan.domain.value_objects.location.function_range import FunctionRange
+from vulnscan.domain.value_objects.source.code_bundle import CodeBundle
 
 
 def split_by_grounding(

@@ -12,8 +12,8 @@ from vulnscan.application.ports.inbound.export_report_port import ExportReportPo
 from vulnscan.application.ports.inbound.list_scans_port import ListScansPort
 from vulnscan.application.ports.inbound.scan_contract_port import ScanContractPort
 from vulnscan.application.ports.inbound.verify_audit_log_port import VerifyAuditLogPort
-from vulnscan.domain.entities.contract import SourceFile
 from vulnscan.domain.entities.scan_run import ScanRun, ScanStatus
+from vulnscan.domain.value_objects.source.code_bundle import SourceFile
 
 _SEVERITY_LABEL = {"high": "High", "medium": "Medium", "low": "Low", "info": "Info"}
 _STEP_LABEL = {
@@ -128,20 +128,26 @@ def build_app(services: CliServices) -> typer.Typer:
     @app.command("scan")
     def scan_command(
         path: Annotated[Path, typer.Argument(help="A .sol file or a project directory")],
-        config: Annotated[ScanConfig, typer.Option("--config", "-c", help="C0 or C1")] = (
-            ScanConfig.C1
-        ),
+        config: Annotated[
+            ScanConfig,
+            typer.Option("--config", "-c", help="C0, C1 or C2a"),
+        ] = ScanConfig.C1,
         main: Annotated[str | None, typer.Option(help="Main file when scanning a folder")] = None,
         out: Annotated[
             Path | None, typer.Option(help="Directory for reports (default backend/var/reports)")
         ] = None,
         fmt: Annotated[list[str] | None, typer.Option("--format", "-f", help=_FORMAT_HELP)] = None,
+        fresh: Annotated[
+            bool, typer.Option("--fresh", help="Bypass the LLM cache (repeat runs)")
+        ] = False,
     ) -> None:
         """Scan a Solidity file or directory."""
         formats = fmt or ["json"]
         _check_formats(services, formats)
         files, main_path = read_sources(path, main)
-        run = services.scan.execute(ScanRequest(files=files, main_path=main_path, config=config))
+        run = services.scan.execute(
+            ScanRequest(files=files, main_path=main_path, config=config, bypass_llm_cache=fresh)
+        )
         written = _write_reports(services, run.id, formats, out or services.reports_dir)
         _print_summary(run, written)
         if run.status is ScanStatus.FAILED:
@@ -153,7 +159,7 @@ def build_app(services: CliServices) -> typer.Typer:
         query: Annotated[str, typer.Option("--query", "-q", help="Filter by file name")] = "",
     ) -> None:
         """List saved scans, newest first."""
-        result = services.history.execute(page=page, page_size=10, query=query)
+        result = services.history.execute(page=page, page_size=10, query=query, actor="local")
         pages = max(1, -(-result.total // result.page_size))
         typer.echo(f"Page {result.page}/{pages} · {result.total} scans")
         for run in result.items:

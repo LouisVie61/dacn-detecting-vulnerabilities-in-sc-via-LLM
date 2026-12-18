@@ -31,7 +31,6 @@ from vulnbench.application.ports.outbound.quota_budget_port import (
     QuotaUsage,
 )
 from vulnscan.application.dto.scan_request import ScanRequest
-from vulnscan.application.pipeline.reasoning_stage import MAX_ATTEMPTS
 from vulnscan.application.ports.inbound.scan_contract_port import ScanContractPort
 from vulnscan.domain.entities.scan_run import ScanStatus
 
@@ -56,6 +55,7 @@ class RunBenchmark:
         budget: QuotaBudgetPort,
         limits: QuotaLimits,
         model: str,
+        quota_key: str | None = None,  # None: quota is counted under the model name
         clock: Callable[[], datetime] | None = None,
         monotonic: Callable[[], float] = time.monotonic,
         progress: ProgressCallback | None = None,
@@ -66,6 +66,7 @@ class RunBenchmark:
         self._budget = budget
         self._limits = limits
         self._model = model
+        self._quota = quota_key or model
         self._clock = clock or _utc_now
         self._monotonic = monotonic
         self._progress = progress or (lambda _msg: None)
@@ -76,7 +77,9 @@ class RunBenchmark:
         samples = manifest.select(request.split, request.variance_only, request.layers)
         if request.limit is not None:
             samples = samples[: request.limit]
-        per_sample = MAX_ATTEMPTS if request.config.uses_llm else 0
+        per_sample = request.config.max_llm_calls
+        if per_sample and self._quota != self._model:
+            self._progress(f"Quota counted under {self._quota}")
         stopped: str | None = None
         for index, item in enumerate(samples, start=1):
             previous = self._checkpoints.get(request.run_name, item.sample.id)
@@ -123,13 +126,13 @@ class RunBenchmark:
             )
 
     def _budget_refusal(self, needed: int) -> str | None:
-        usage = self._budget.today(self._model)
+        usage = self._budget.today(self._quota)
         if usage.exhausted:
-            return f"{self._model}: provider refused for today; resume after the quota resets"
+            return f"{self._quota}: provider refused for today; resume after the quota resets"
         usable = self._limits.usable(self._limits.rpd)
         if usable is not None and usage.calls + needed > usable:
             return (
-                f"{self._model}: {usage.calls} calls today, {needed} more could pass the "
+                f"{self._quota}: {usage.calls} calls today, {needed} more could pass the "
                 f"{usable} usable of {self._limits.rpd} per day; resume after the quota resets"
             )
         return None
@@ -141,7 +144,7 @@ class RunBenchmark:
         previous: SampleCheckpoint | None,
         per_sample: int,
     ) -> str | None:
-        before = self._budget.today(self._model) if per_sample else QuotaUsage()
+        before = self._budget.today(self._quota) if per_sample else QuotaUsage()
         started = self._monotonic()
         scan_request = ScanRequest(
             files=item.sample.files,
@@ -156,7 +159,7 @@ class RunBenchmark:
             self._save(request, item, previous, SampleState.ERROR, None, repr(exc)[:500])
             return None
         seconds = self._monotonic() - started
-        after = self._budget.today(self._model) if per_sample else QuotaUsage()
+        after = self._budget.today(self._quota) if per_sample else QuotaUsage()
         cost = (
             after.calls - before.calls,
             after.input_tokens - before.input_tokens,
@@ -166,7 +169,7 @@ class RunBenchmark:
             self._save(request, item, previous, SampleState.DONE, run.id, None, cost, seconds)
             return None
         if per_sample and after.exhausted:
-            reason = f"{self._model}: provider refused for today ({run.failure_reason})"
+            reason = f"{self._quota}: provider refused for today ({run.failure_reason})"
             self._save(
                 request, item, previous, SampleState.QUOTA_STOPPED, run.id, reason, cost, seconds
             )

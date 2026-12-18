@@ -25,6 +25,7 @@ from vulnbench.domain.entities.benchmark_sample import BenchmarkSample
 from vulnbench.domain.services.label_matching import FindingRef, match_findings
 from vulnbench.domain.value_objects.dataset_layer import DatasetSplit
 from vulnscan.application.ports.outbound.storage.scan_repository_port import ScanRepositoryPort
+from vulnscan.domain.services.finding_merger import merge_findings
 
 
 class UnknownBenchmarkRun(KeyError):
@@ -58,6 +59,7 @@ class _FindingAcc:
     on_label: int = 0
     on_label_strict: int = 0
     to_grade: int = 0
+    merged_findings: int = 0
     ungrounded: int = 0
     llm_calls: int = 0
     input_tokens: int = 0
@@ -118,6 +120,7 @@ class ScoreBenchmark:
             row.on_label_strict += len(result.findings_on_label_strict)
             row.to_grade += len(result.unmatched_findings)
             row.ungrounded += len(run.ungrounded)
+            row.merged_findings += len(merge_findings(run.findings)[0])
             row.llm_calls += cp.llm_calls
             row.input_tokens += cp.input_tokens
             row.output_tokens += cp.output_tokens
@@ -178,6 +181,7 @@ class ScoreBenchmark:
                     acc.decoys,
                     acc.decoy_hits_strict,
                     acc.decoy_hits_any,
+                    acc.merged_findings,
                 )
                 for (layer, variant), acc in sorted(found.items())
             ),

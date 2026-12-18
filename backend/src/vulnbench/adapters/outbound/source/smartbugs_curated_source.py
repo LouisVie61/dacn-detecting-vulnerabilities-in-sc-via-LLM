@@ -10,14 +10,15 @@ from pathlib import Path, PurePosixPath
 
 from vulnbench.adapters.outbound.source.git_revision import head_commit
 from vulnbench.application.dto.benchmark import SourceRevision
-from vulnbench.domain.entities.benchmark_sample import BenchmarkSample, GroundTruthLabel
+from vulnbench.domain.entities.benchmark_sample import BenchmarkSample
 from vulnbench.domain.value_objects.dataset_layer import (
     DatasetLayer,
     LabelOrigin,
     SampleVariant,
 )
-from vulnscan.domain.entities.contract import SourceFile
+from vulnbench.domain.value_objects.ground_truth_label import GroundTruthLabel
 from vulnscan.domain.value_objects.assessment.vulnerability_class import VulnerabilityClass
+from vulnscan.domain.value_objects.source.code_bundle import SourceFile
 
 URL = "https://github.com/smartbugs/smartbugs-curated"
 

@@ -8,12 +8,12 @@ from vulnscan.adapters.outbound.compilation.solc_version_resolver import (
     SolcVersionResolver,
     pragma_constraint,
 )
-from vulnscan.domain.entities.contract import CodeBundle
 from vulnscan.domain.value_objects.compilation.compile_status import (
     CompilationResult,
     CompileStatus,
 )
 from vulnscan.domain.value_objects.location.function_range import FunctionRange
+from vulnscan.domain.value_objects.source.code_bundle import CodeBundle
 
 _MAX_MESSAGE = 2000
 # Temp directory path (both \ and / forms) before the file name in solc error messages.
@@ -106,6 +106,18 @@ def _crytic(main: str, solc: Path, root: Path) -> Any:
 _SPECIAL_KINDS = {"constructor", "fallback", "receive"}
 
 
+def _function_name(node: dict[str, Any]) -> str:
+    """solc 0.5+ says what a special function is in `kind`. Older ASTs have no `kind`: they
+    flag constructors and leave the name of a fallback (and of `constructor()`) empty. An
+    old-style constructor keeps the contract's name."""
+    if node.get("kind") in _SPECIAL_KINDS:
+        return str(node["kind"])
+    name = str(node.get("name") or "")
+    if name:
+        return name
+    return "constructor" if node.get("isConstructor") else "fallback"
+
+
 def _function_ranges(compiled: Any, root: Path, bundle: CodeBundle) -> list[FunctionRange]:
     """Read function and modifier definitions from the AST; byte offsets become line numbers."""
     ranges: list[FunctionRange] = []
@@ -130,8 +142,8 @@ def _function_ranges(compiled: Any, root: Path, bundle: CodeBundle) -> list[Func
                         continue
                     start, length = (int(x) for x in str(node["src"]).split(":")[:2])
                     name = node.get("name") or ""
-                    if kind == "FunctionDefinition" and node.get("kind") in _SPECIAL_KINDS:
-                        name = str(node["kind"])
+                    if kind == "FunctionDefinition":
+                        name = _function_name(node)
                     ranges.append(
                         FunctionRange(
                             file=rel,

@@ -1,4 +1,5 @@
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Protocol
 
 
@@ -9,6 +10,18 @@ class RunLogPort(Protocol):
     """
 
     def record(self, scan_id: str, kind: str, data: Mapping[str, object]) -> None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class RunEvent:
+    kind: str
+    data: Mapping[str, object]
+
+
+class RunLogReaderPort(Protocol):
+    def events(self, scan_id: str) -> Sequence[RunEvent]:
+        """Events of one scan in the order recorded; empty when there is no log."""
+        ...
 
 
 class NoRunLog:

@@ -10,13 +10,13 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 
+from vulnbench.adapters.outbound.storage.sqlite_connection import connect
 from vulnbench.application.ports.outbound.benchmark_checkpoint_port import (
     BenchmarkRunInfo,
     SampleCheckpoint,
     SampleState,
 )
 from vulnbench.application.ports.outbound.quota_budget_port import QuotaUsage
-from vulnscan.adapters.outbound.storage.sqlite.database import connect
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS benchmark_runs (

@@ -5,7 +5,8 @@ from dataclasses import dataclass
 class FunctionRange:
     """Line range of a function or modifier, taken from the compiler AST.
 
-    `name` of special functions is `constructor`, `fallback`, `receive`.
+    `name` of special functions is `constructor`, `fallback`, `receive`, except an old-style
+    constructor (before Solidity 0.5), which keeps the contract's name.
     """
 
     file: str

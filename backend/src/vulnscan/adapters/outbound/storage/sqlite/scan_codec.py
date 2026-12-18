@@ -2,13 +2,14 @@
 
 from typing import Any
 
-from vulnscan.domain.entities.finding import Finding, FixCheck, FixEdit, UngroundedFinding
+from vulnscan.domain.entities.finding import Finding, UngroundedFinding
 from vulnscan.domain.value_objects.assessment.severity import Severity
 from vulnscan.domain.value_objects.assessment.vulnerability_class import VulnerabilityClass
 from vulnscan.domain.value_objects.compilation.compile_status import (
     CompilationResult,
     CompileStatus,
 )
+from vulnscan.domain.value_objects.fix.fix_edit import FixCheck, FixEdit
 from vulnscan.domain.value_objects.location.function_range import FunctionRange
 from vulnscan.domain.value_objects.location.source_span import SourceSpan
 from vulnscan.domain.value_objects.provenance import Origin

@@ -8,7 +8,7 @@ ignores the class (location only). Findings that hit no label go to blind human 
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from vulnbench.domain.entities.benchmark_sample import GroundTruthLabel
+from vulnbench.domain.value_objects.ground_truth_label import GroundTruthLabel
 from vulnscan.domain.value_objects.assessment.vulnerability_class import VulnerabilityClass
 
 

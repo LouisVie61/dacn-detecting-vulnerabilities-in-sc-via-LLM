@@ -24,7 +24,8 @@ from vulnbench.application.dto.benchmark import (
 )
 from vulnbench.application.ports.outbound.manifest_store_port import ManifestStorePort
 from vulnbench.application.usecases.build_dataset import BuildDataset
-from vulnbench.domain.entities.benchmark_sample import BenchmarkSample, GroundTruthLabel
+from vulnbench.domain.entities.benchmark_sample import BenchmarkSample
+from vulnbench.domain.value_objects.ground_truth_label import GroundTruthLabel
 from vulnscan.application.ports.outbound.analysis.compiler_port import CompilerPort
 from vulnscan.application.ports.outbound.analysis.static_analyzer_port import (
     StaticAnalysisFailed,

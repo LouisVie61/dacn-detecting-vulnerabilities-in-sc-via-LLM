@@ -7,6 +7,7 @@ When the provider says the day's quota is used up, the budget is marked exhauste
 stops instead of failing sample after sample.
 """
 
+import json
 import threading
 import time
 from collections import deque
@@ -28,14 +29,21 @@ _CHARS_PER_TOKEN = 4  # rough estimate before the call; the real count is record
 
 
 def estimate_tokens(request: LlmRequest) -> int:
-    return sum(len(m.content) for m in request.messages) // _CHARS_PER_TOKEN + 1
+    chars = sum(len(m.content) for m in request.messages)
+    # Tool traffic is part of the input too: earlier calls, their results, the declarations.
+    extra: list[object] = [t.parameters for t in request.tools]
+    for m in request.messages:
+        extra.extend(c.arguments for c in m.tool_calls)
+        extra.extend(r.content for r in m.tool_results)
+    chars += sum(len(json.dumps(item, default=str)) for item in extra)
+    return chars // _CHARS_PER_TOKEN + 1
 
 
 class BudgetedLlmAdapter:
     def __init__(
         self,
         inner: LlmPort,
-        model: str,
+        quota_key: str,  # model, or model@project
         budget: QuotaBudgetPort,
         limits: QuotaLimits,
         *,
@@ -43,7 +51,7 @@ class BudgetedLlmAdapter:
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._inner = inner
-        self._model = model
+        self._key = quota_key
         self._budget = budget
         self._limits = limits
         self._sleep = sleep
@@ -52,14 +60,14 @@ class BudgetedLlmAdapter:
         self._lock = threading.Lock()
 
     def complete(self, request: LlmRequest) -> LlmResponse:
-        usage = self._budget.today(self._model)
+        usage = self._budget.today(self._key)
         if usage.exhausted:
-            raise LlmQuotaExhausted(f"{self._model}: daily quota already used up today")
+            raise LlmQuotaExhausted(f"{self._key}: daily quota already used up today")
         rpd = self._limits.usable(self._limits.rpd)
         if rpd is not None and usage.calls >= rpd:
-            self._budget.mark_exhausted(self._model)
+            self._budget.mark_exhausted(self._key)
             raise LlmQuotaExhausted(
-                f"{self._model}: {usage.calls} calls today reached the usable daily limit {rpd}"
+                f"{self._key}: {usage.calls} calls today reached the usable daily limit {rpd}"
             )
         estimate = estimate_tokens(request)
         with self._lock:
@@ -67,11 +75,11 @@ class BudgetedLlmAdapter:
             try:
                 response = self._inner.complete(request)
             except LlmQuotaExhausted:
-                self._budget.mark_exhausted(self._model)
+                self._budget.mark_exhausted(self._key)
                 raise
             tokens = response.usage.input_tokens or estimate
             self._window.append((self._clock(), tokens))
-        self._budget.record(self._model, response.usage.input_tokens, response.usage.output_tokens)
+        self._budget.record(self._key, response.usage.input_tokens, response.usage.output_tokens)
         return response
 
     def _wait_for_room(self, estimate: int) -> None:

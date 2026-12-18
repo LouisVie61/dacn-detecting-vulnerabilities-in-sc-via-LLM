@@ -32,7 +32,7 @@ from pathlib import Path
 from vulnbench.adapters.outbound.source.git_revision import head_commit
 from vulnbench.adapters.outbound.source.import_closure import ImportResolver
 from vulnbench.application.dto.benchmark import SourceRevision
-from vulnbench.domain.entities.benchmark_sample import BenchmarkSample, GroundTruthLabel
+from vulnbench.domain.entities.benchmark_sample import BenchmarkSample
 from vulnbench.domain.errors import InvalidBenchmarkSample
 from vulnbench.domain.services.finding_title_class import class_from_title
 from vulnbench.domain.value_objects.dataset_layer import (
@@ -40,8 +40,9 @@ from vulnbench.domain.value_objects.dataset_layer import (
     LabelOrigin,
     SampleVariant,
 )
-from vulnscan.domain.entities.contract import SourceFile
+from vulnbench.domain.value_objects.ground_truth_label import GroundTruthLabel
 from vulnscan.domain.errors import InvalidCodeBundle
+from vulnscan.domain.value_objects.source.code_bundle import SourceFile
 
 URL = "https://code4rena.com/reports"
 DATE_BASIS = "contest start (code4rena.com report metadata)"

@@ -9,6 +9,8 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 
+from vulnscan.application.ports.outbound.storage.run_log_port import RunEvent
+
 
 class LocalFsRunLog:
     def __init__(
@@ -37,6 +39,15 @@ class LocalFsRunLog:
             lines.append(self._line(kind, data))
             with path.open("a", encoding="utf-8", newline="\n") as handle:
                 handle.write("".join(lines))
+
+    def events(self, scan_id: str) -> list[RunEvent]:
+        path = self.path_for(scan_id)
+        if not path.is_file():
+            return []
+        entries = (
+            json.loads(line) for line in path.read_text(encoding="utf-8").split("\n") if line
+        )
+        return [RunEvent(e["kind"], e["data"]) for e in entries]
 
     def _line(self, kind: str, data: Mapping[str, object]) -> str:
         entry = {"at": self._clock().isoformat(), "kind": kind, "data": data}

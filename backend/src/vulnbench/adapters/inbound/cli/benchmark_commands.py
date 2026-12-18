@@ -4,11 +4,9 @@ Use cases are built lazily (factories) because building them reads datasets or o
 client; `--help` should not.
 """
 
-import csv
 import json
 import math
-import random
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Annotated
@@ -18,7 +16,11 @@ import typer
 from vulnbench.application.dto.benchmark import (
     BenchmarkRunRequest,
     BuildDatasetRequest,
+    CurveReport,
+    CurveRequest,
     DeriveDatasetRequest,
+    GradeSheetRequest,
+    MergeRunsRequest,
     MetricsReport,
     MetricsRequest,
     ScoreReport,
@@ -30,14 +32,18 @@ from vulnbench.application.experiments.dataset_plan import (
     OPTION_B_FULL,
 )
 from vulnbench.application.ports.inbound.evaluation_ports import (
+    BudgetCurvePort,
     BuildDatasetPort,
+    BuildGradeSheetPort,
     ComputeMetricsPort,
     DeriveDatasetPort,
+    MergeRunsPort,
+    ReadGradesPort,
     RunBenchmarkPort,
     ScoreBenchmarkPort,
 )
-from vulnbench.domain.services.metrics import parse_verdict
-from vulnbench.domain.services.stratified_sampling import allocate_equal, stratified_pick
+from vulnbench.application.ports.outbound.grading_store_port import RunNotScored
+from vulnbench.application.usecases.merge_runs import MergeRefused
 from vulnbench.domain.value_objects.dataset_layer import DatasetLayer, DatasetSplit
 from vulnscan.application.experiments.configurations import ScanConfig
 from vulnscan.domain.value_objects.assessment.vulnerability_class import VulnerabilityClass
@@ -52,6 +58,10 @@ class BatchServices:
     run_benchmark: Callable[[ScanConfig], RunBenchmarkPort]
     score_benchmark: Callable[[], ScoreBenchmarkPort]
     compute_metrics: Callable[[], ComputeMetricsPort]
+    build_grade_sheet: Callable[[], BuildGradeSheetPort]
+    read_grades: Callable[[], ReadGradesPort]
+    merge_runs: Callable[[], MergeRunsPort]
+    budget_curve: Callable[[], BudgetCurvePort]
     output_dir: Path
     model: str
 
@@ -89,19 +99,20 @@ def summary_markdown(report: ScoreReport) -> str:
         "",
         "## Findings and cost",
         "",
-        "| Layer | Variant | Samples | Findings | On a label | On a label (strict) | To grade | "
-        "Unanchored | False alarms on fixed code (strict / any) | LLM calls | Tokens in | "
+        "| Layer | Variant | Samples | Findings | After merge | On a label | "
+        "On a label (strict) | To grade | Unanchored | False alarms on fixed code (strict / any) | "
+        "LLM calls | Tokens in | "
         "Tokens out | Seconds |",
-        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for f in report.findings:
         decoys = (
             f"{f.decoy_hits_strict}/{f.decoys} / {f.decoy_hits_any}/{f.decoys}" if f.decoys else "-"
         )
         lines.append(
-            f"| {f.layer} | {f.variant} | {f.samples} | {f.findings} | {f.on_label} | "
-            f"{f.on_label_strict} | {f.to_grade} | {f.ungrounded} | {decoys} | {f.llm_calls} | "
-            f"{f.input_tokens} | {f.output_tokens} | {f.seconds} |"
+            f"| {f.layer} | {f.variant} | {f.samples} | {f.findings} | {f.merged_findings} | "
+            f"{f.on_label} | {f.on_label_strict} | {f.to_grade} | {f.ungrounded} | {decoys} | "
+            f"{f.llm_calls} | {f.input_tokens} | {f.output_tokens} | {f.seconds} |"
         )
     lines += [
         "",
@@ -110,6 +121,35 @@ def summary_markdown(report: ScoreReport) -> str:
         "",
     ]
     return "\n".join(lines)
+
+
+def curve_markdown(report: CurveReport) -> str:
+    lines = [
+        f"# Recall against cost: `{report.run_name}`",
+        "",
+        f"- Config: {report.config}",
+        f"- Samples: {report.samples_done}/{report.samples_total}",
+        "- Row k: what the run would have reported had every audit stopped after turn k.",
+    ]
+    if not report.complete:
+        lines.append(
+            f"- **Incomplete ({report.samples_without_trace} samples without a trace): do not "
+            "report these numbers as a result.**"
+        )
+    lines += [
+        "",
+        "| Layer | Variant | Turns | Labels | Recall strict | Recall any | Findings | "
+        "Merged away | LLM calls | Tokens in | Tokens out |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for r in report.rows:
+        lines.append(
+            f"| {r.layer} | {r.variant} | {r.turns} | {r.labels} | "
+            f"{_pct(r.detected_strict, r.labels)} | {_pct(r.detected_any, r.labels)} | "
+            f"{r.findings} | {r.merged_away} | {r.llm_calls} | {r.input_tokens} | "
+            f"{r.output_tokens} |"
+        )
+    return "\n".join([*lines, ""])
 
 
 def build_app(services: BatchServices) -> tuple[typer.Typer, typer.Typer]:
@@ -264,7 +304,7 @@ def build_app(services: BatchServices) -> tuple[typer.Typer, typer.Typer]:
         replicates: Annotated[int, typer.Option("--replicates")] = 1000,
     ) -> None:
         """Final numbers with 95% intervals -> var/benchmarks/<run>/metrics.{md,json}."""
-        verdicts = _read_grades(grades or [], run)
+        verdicts = services.read_grades().execute([str(g) for g in grades or []], run)
         report = services.compute_metrics().execute(
             MetricsRequest(run, tolerance, verdicts, replicates=replicates)
         )
@@ -279,6 +319,39 @@ def build_app(services: BatchServices) -> tuple[typer.Typer, typer.Typer]:
         )
         if not report.complete:
             typer.echo("Incomplete run: finish it before reporting numbers.")
+
+    @bench.command("merge")
+    def merge_command(
+        run: Annotated[list[str], typer.Option("--run", help="Repeat for every run to merge")],
+        name: Annotated[str, typer.Option("--name", help="Name of the merged run")],
+    ) -> None:
+        """Merge K runs of one config into one run (equal-budget baseline, e.g. C1x4)."""
+        try:
+            report = services.merge_runs().execute(MergeRunsRequest(tuple(run), name))
+        except MergeRefused as exc:
+            raise typer.BadParameter(str(exc)) from exc
+        typer.echo(
+            f"{report.run_name} ({report.config}): {report.samples_merged} samples merged, "
+            f"{report.samples_skipped} skipped; findings {report.findings_before} -> "
+            f"{report.findings_after}; {report.llm_calls} LLM calls, "
+            f"{report.input_tokens} tokens in, {report.output_tokens} tokens out"
+        )
+
+    @bench.command("curve")
+    def curve_command(
+        run: Annotated[str, typer.Option("--run")],
+        tolerance: Annotated[int, typer.Option("--tolerance")] = MATCH_TOLERANCE_LINES,
+    ) -> None:
+        """Recall against cost, turn by turn -> var/benchmarks/<run>/curve.{md,json}."""
+        report = services.budget_curve().execute(CurveRequest(run, tolerance))
+        out = services.output_dir / run
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "curve.md").write_text(curve_markdown(report), encoding="utf-8")
+        data = asdict(report) | {"complete": report.complete}
+        (out / "curve.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
+        typer.echo(f"{report.samples_done}/{report.samples_total} samples -> {out / 'curve.md'}")
+        if not report.complete:
+            typer.echo("Incomplete: finish the run before reporting numbers.")
 
     @bench.command("grade-sheet")
     def grade_sheet_command(
@@ -297,137 +370,15 @@ def build_app(services: BatchServices) -> tuple[typer.Typer, typer.Typer]:
     ) -> None:
         """Mix unmatched findings of several runs into one shuffled sheet with no config names,
         plus a separate key file to join grades back."""
-        rows: list[dict[str, object]] = []
-        for run_name in run:
-            path = services.output_dir / run_name / "to-grade.json"
-            if not path.is_file():
-                raise typer.BadParameter(f"Score {run_name} first: {path} is missing")
-            info = json.loads((services.output_dir / run_name / "summary.json").read_text())
-            for item in json.loads(path.read_text(encoding="utf-8")):
-                rows.append({**item, "run_name": run_name, "config": info["config"]})
-        rng = random.Random(seed)
-        out = services.output_dir / "grading" / name
-        out.mkdir(parents=True, exist_ok=True)
-        if sample is not None:
-            rows, design = _sample_rows(rows, sample, rng)
-            (out / "sample.json").write_text(
-                json.dumps({"seed": seed, "size": sample, "runs": run, **design}, indent=1),
-                encoding="utf-8",
+        try:
+            report = services.build_grade_sheet().execute(
+                GradeSheetRequest(tuple(run), name, seed=seed, sample=sample)
             )
-        rng.shuffle(rows)
-        # Blind sheet: no config, no sample id, and no file name where it can name the labeled
-        # bug (SmartBugs files such as `reentrancy_bonus.sol`); those stay in key.csv.
-        sheet = [
-            "grade_id",
-            "file",
-            "lines",
-            "category",
-            "severity",
-            "title",
-            "explanation",
-            "excerpt",
-            "verdict",
-            "note",
-        ]
-        key = ["grade_id", "run_name", "config", "sample_id", "scan_id", "finding_id"]
-        with (
-            (out / "sheet.csv").open("w", newline="", encoding="utf-8") as fs,
-            (out / "key.csv").open("w", newline="", encoding="utf-8") as fk,
-        ):
-            ws, wk = csv.writer(fs), csv.writer(fk)
-            ws.writerow(sheet)
-            wk.writerow(key)
-            for i, r in enumerate(rows, start=1):
-                gid = f"G{i:04d}"
-                ws.writerow(
-                    [
-                        gid,
-                        r["file"] if _shows_file(r) else "main contract",
-                        f"{r['line_start']}-{r['line_end']}",
-                        r["category"],
-                        r["severity"],
-                        r["title"],
-                        _blind(str(r["explanation"]), r),
-                        r["excerpt"],
-                        "",
-                        "",
-                    ]
-                )
-                wk.writerow(
-                    [gid, r["run_name"], r["config"], r["sample_id"], r["scan_id"], r["finding_id"]]
-                )
-        typer.echo(f"{len(rows)} findings -> {out / 'sheet.csv'} (key: {out / 'key.csv'})")
+        except RunNotScored as exc:
+            raise typer.BadParameter(str(exc)) from exc
+        typer.echo(f"{report.findings} findings -> {report.sheet} (key: {report.key})")
 
     return dataset, bench
-
-
-# Layers whose samples bundle several files; the file name is shown to the grader there.
-_MULTI_FILE = ("L3-", "L4-")
-
-
-def _shows_file(row: Mapping[str, object]) -> bool:
-    return str(row.get("layer", "")).startswith(_MULTI_FILE)
-
-
-def _blind(text: str, row: Mapping[str, object]) -> str:
-    """Hide the file name in the analyzer's text where the sheet hides it (it can name the bug)."""
-    if _shows_file(row):
-        return text
-    name = str(row["file"]).rsplit("/", 1)[-1]
-    return text.replace(name, "main.sol").replace(name.removesuffix(".sol"), "Main")
-
-
-def _sample_rows(
-    rows: list[dict[str, object]], size: int, rng: random.Random
-) -> tuple[list[dict[str, object]], dict[str, object]]:
-    """Stratified grading sample, and its design (population and picks per stratum) so
-    precision can be weighted back to the full set of findings."""
-    clean_twins = {
-        (r["run_name"], str(r["sample_id"]).rsplit(":", 1)[0])
-        for r in rows
-        if r.get("variant") == "clean"
-    }
-    pool = [
-        r
-        for r in rows
-        if not (
-            r.get("variant") == "original"
-            and (r["run_name"], str(r["sample_id"]).rsplit(":", 1)[0]) in clean_twins
-        )
-    ]
-    by_layer: dict[str, list[dict[str, object]]] = {}
-    for r in pool:
-        by_layer.setdefault(f"{r['run_name']}|{r['layer']}", []).append(r)
-    quota = allocate_equal({k: len(v) for k, v in by_layer.items()}, size)
-    picked: list[dict[str, object]] = []
-    population: dict[str, int] = {}
-    chosen: dict[str, int] = {}
-    for key in sorted(by_layer):
-        items = by_layer[key]
-        got = stratified_pick(items, lambda r: str(r["category"]), quota[key], rng)
-        picked += got
-        for r in items:
-            stratum = f"{key}|{r['category']}"
-            population[stratum] = population.get(stratum, 0) + 1
-        for r in got:
-            stratum = f"{key}|{r['category']}"
-            chosen[stratum] = chosen.get(stratum, 0) + 1
-    return picked, {"population": population, "picked": chosen}
-
-
-def _read_grades(folders: list[Path], run: str) -> dict[tuple[str, str], bool]:
-    """Verdicts of graded findings of `run`; unsure or empty verdicts are left out."""
-    verdicts: dict[tuple[str, str], bool] = {}
-    for folder in folders:
-        with (folder / "key.csv").open(encoding="utf-8", newline="") as fk:
-            keys = {r["grade_id"]: r for r in csv.DictReader(fk)}
-        with (folder / "sheet.csv").open(encoding="utf-8-sig", newline="") as fs:
-            for row in csv.DictReader(fs):
-                key = keys.get(row["grade_id"])
-                verdict = parse_verdict(row.get("verdict") or "")
-                if key is not None and key["run_name"] == run and verdict is not None:
-                    verdicts[(key["sample_id"], key["finding_id"])] = verdict
-    return verdicts
 
 
 def _ci(value: tuple[float, float, float]) -> str:

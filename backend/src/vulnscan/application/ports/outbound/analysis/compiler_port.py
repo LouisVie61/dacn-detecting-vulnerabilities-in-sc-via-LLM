@@ -1,7 +1,7 @@
 from typing import Protocol
 
-from vulnscan.domain.entities.contract import CodeBundle
 from vulnscan.domain.value_objects.compilation.compile_status import CompilationResult
+from vulnscan.domain.value_objects.source.code_bundle import CodeBundle
 
 
 class CompilerPort(Protocol):

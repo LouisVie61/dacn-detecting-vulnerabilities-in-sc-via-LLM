@@ -5,13 +5,17 @@ from vulnscan.application.ports.outbound.reasoning.llm_port import (
     LlmRequest,
     LlmResponse,
     LlmUsage,
+    ToolCall,
 )
+
+# A text answer, a turn of tool calls, or an error to raise.
+Reply = str | Sequence[ToolCall] | LlmCallFailed
 
 
 class ScriptedLlmAdapter:
     """Returns prepared answers in order. For tests and offline trial runs."""
 
-    def __init__(self, replies: Sequence[str], model: str = "scripted") -> None:
+    def __init__(self, replies: Sequence[Reply], model: str = "scripted") -> None:
         self._replies = list(replies)
         self._model = model
         self.requests: list[LlmRequest] = []
@@ -20,10 +24,15 @@ class ScriptedLlmAdapter:
         self.requests.append(request)
         if not self._replies:
             raise LlmCallFailed("Scripted answers exhausted")
-        text = self._replies.pop(0)
+        reply = self._replies.pop(0)
+        if isinstance(reply, LlmCallFailed):
+            raise reply
+        text, calls = (reply, ()) if isinstance(reply, str) else ("", tuple(reply))
         prompt_chars = sum(len(m.content) for m in request.messages)
+        output_chars = len(text) + sum(len(str(c.arguments)) for c in calls)
         return LlmResponse(
             text=text,
             model=self._model,
-            usage=LlmUsage(input_tokens=prompt_chars // 4, output_tokens=len(text) // 4),
+            usage=LlmUsage(input_tokens=prompt_chars // 4, output_tokens=output_chars // 4),
+            tool_calls=calls,
         )

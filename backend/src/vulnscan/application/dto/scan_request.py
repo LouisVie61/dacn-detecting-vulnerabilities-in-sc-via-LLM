@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from vulnscan.application.experiments.configurations import ScanConfig
-from vulnscan.domain.entities.contract import SourceFile
+from vulnscan.domain.value_objects.source.code_bundle import SourceFile
 
 
 @dataclass(frozen=True, slots=True)

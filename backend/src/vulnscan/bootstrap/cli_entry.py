@@ -17,7 +17,7 @@ def main() -> None:
         if reconfigure is not None:
             reconfigure(encoding="utf-8")
     settings = load_settings()
-    container = build_container(settings)
+    container = build_container(settings, trace_default="steps")
     services = CliServices(
         scan=container.scan_contract,
         export=container.export_report,

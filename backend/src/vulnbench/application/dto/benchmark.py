@@ -174,6 +174,7 @@ class FindingRow:
     decoys: int = 0
     decoy_hits_strict: int = 0
     decoy_hits_any: int = 0
+    merged_findings: int = 0  # findings left after the scanner's merge rule
 
 
 @dataclass(frozen=True, slots=True)
@@ -212,6 +213,79 @@ class ScoreReport:
     @property
     def complete(self) -> bool:
         return self.samples_done == self.samples_total
+
+
+@dataclass(frozen=True, slots=True)
+class MergeRunsRequest:
+    runs: tuple[str, ...]
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class MergeRunsReport:
+    run_name: str
+    config: str
+    samples_merged: int
+    samples_skipped: int  # not done in every source run
+    findings_before: int
+    findings_after: int
+    llm_calls: int
+    input_tokens: int
+    output_tokens: int
+
+
+@dataclass(frozen=True, slots=True)
+class CurveRequest:
+    run_name: str
+    tolerance: int
+
+
+@dataclass(frozen=True, slots=True)
+class CurveRow:
+    """Totals over the samples of one layer and variant if every audit stopped after `turns`."""
+
+    layer: str
+    variant: str
+    turns: int
+    labels: int
+    detected_strict: int
+    detected_any: int
+    findings: int
+    merged_away: int
+    llm_calls: int
+    input_tokens: int
+    output_tokens: int
+
+
+@dataclass(frozen=True, slots=True)
+class CurveReport:
+    run_name: str
+    config: str
+    samples_total: int
+    samples_done: int
+    samples_without_trace: int
+    rows: tuple[CurveRow, ...]
+
+    @property
+    def complete(self) -> bool:
+        return self.samples_done == self.samples_total and not self.samples_without_trace
+
+
+@dataclass(frozen=True, slots=True)
+class GradeSheetRequest:
+    """`sample` None lists every unmatched finding of the runs."""
+
+    runs: tuple[str, ...]
+    name: str
+    seed: int = 1
+    sample: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class GradeSheetReport:
+    findings: int
+    sheet: str
+    key: str
 
 
 @dataclass(frozen=True, slots=True)
