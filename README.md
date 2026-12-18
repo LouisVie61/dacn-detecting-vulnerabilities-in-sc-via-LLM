@@ -8,6 +8,7 @@ Detects vulnerabilities in Solidity smart contracts with an LLM as the main reas
 
 - `C0`: plain Slither, the baseline.
 - `C1` (default): Gemini reads all the code and answers in one structured call.
+- `C2a`: Gemini submits findings through tool calls, in a separate conversation for each of three review passes.
 - Checks that every finding points to a real file, function and line, and that suggested fixes compile.
 - Writes JSON, Markdown and HTML reports, keeps the scan history and a hash-chained audit log.
 - Runs from the command line, a web API or a React interface.
@@ -28,7 +29,7 @@ cp .env.example .env
 
 Put `GOOGLE_API_KEY` in `.env` and never commit that file. The matching `solc` version is installed on first use from the `pragma` of the main file, which needs network access.
 
-Source code is sent to Google Gemini when you scan with `C1`. Use `C0` for code that must stay on your machine.
+Source code is sent to Google Gemini when you scan with `C1` or `C2a`. Use `C0` for code that must stay on your machine.
 
 ## Usage
 
