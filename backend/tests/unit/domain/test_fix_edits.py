@@ -1,8 +1,8 @@
 import pytest
 
-from vulnscan.domain.entities.finding import FixEdit
 from vulnscan.domain.errors import InvalidFixEdits
 from vulnscan.domain.services.fix_edits import apply_fix_edits, unified_diff
+from vulnscan.domain.value_objects.fix.fix_edit import FixEdit
 
 SOURCE = "a\nb\nc\nd\n"
 

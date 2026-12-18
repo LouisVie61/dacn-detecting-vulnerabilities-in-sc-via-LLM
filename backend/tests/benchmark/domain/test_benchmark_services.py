@@ -3,7 +3,7 @@ from datetime import date
 
 import pytest
 
-from vulnbench.domain.entities.benchmark_sample import BenchmarkSample, GroundTruthLabel
+from vulnbench.domain.entities.benchmark_sample import BenchmarkSample
 from vulnbench.domain.errors import InvalidBenchmarkSample
 from vulnbench.domain.services.knowledge_cutoff import cutoff_side
 from vulnbench.domain.services.label_matching import FindingRef, match_findings
@@ -25,8 +25,9 @@ from vulnbench.domain.value_objects.dataset_layer import (
     LabelOrigin,
     SampleVariant,
 )
-from vulnscan.domain.entities.contract import SourceFile
+from vulnbench.domain.value_objects.ground_truth_label import GroundTruthLabel
 from vulnscan.domain.value_objects.assessment.vulnerability_class import VulnerabilityClass as V
+from vulnscan.domain.value_objects.source.code_bundle import SourceFile
 
 CODE = """pragma solidity ^0.4.24; // header
 /* block

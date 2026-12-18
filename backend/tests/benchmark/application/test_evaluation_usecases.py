@@ -40,7 +40,7 @@ from vulnscan.adapters.outbound.storage.in_memory.scan_repository_adapter import
 from vulnscan.application.dto.scan_request import ScanRequest
 from vulnscan.application.experiments.configurations import ScanConfig
 from vulnscan.domain.entities.finding import Finding
-from vulnscan.domain.entities.scan_run import ScanRun, ScanStatus, ScanStep
+from vulnscan.domain.entities.scan_run import ScanRun, ScanStatus
 from vulnscan.domain.value_objects.assessment.severity import Severity
 from vulnscan.domain.value_objects.assessment.vulnerability_class import VulnerabilityClass as V
 from vulnscan.domain.value_objects.compilation.compile_status import (
@@ -48,6 +48,7 @@ from vulnscan.domain.value_objects.compilation.compile_status import (
     CompileStatus,
 )
 from vulnscan.domain.value_objects.location.source_span import SourceSpan
+from vulnscan.domain.value_objects.scanning.step_record import ScanStep
 
 T0 = datetime(2026, 11, 15, tzinfo=UTC)
 MODEL = "gemini-test"
@@ -296,7 +297,7 @@ def test_build_dataset_variants_split_drops_and_cutoffs() -> None:
 def test_score_counts_findings_on_the_decoys_of_fixed_twins() -> None:
     from dataclasses import replace
 
-    from vulnbench.domain.entities.benchmark_sample import GroundTruthLabel
+    from vulnbench.domain.value_objects.ground_truth_label import GroundTruthLabel
 
     store = MemoryManifestStore()
     fixed = replace(
@@ -342,3 +343,39 @@ def test_metrics_use_grades_for_findings_on_no_label() -> None:
     assert (m.labels, m.findings, m.on_label, m.unlabeled) == (3, 2, 1, 1)
     assert m.recall_strict[0] == pytest.approx(1 / 3)
     assert m.precision[0] == pytest.approx(0.5)  # 1 on a label + 1 graded false alarm
+
+
+def test_a_run_stopped_for_one_project_resumes_under_another() -> None:
+    def refused_a(budget: MemoryBudget) -> tuple[ScanStatus, list[Finding]]:
+        budget.mark_exhausted(f"{MODEL}@A")
+        return ScanStatus.FAILED, []
+
+    def done_b(budget: MemoryBudget) -> tuple[ScanStatus, list[Finding]]:
+        budget.record(f"{MODEL}@B", 100, 10)
+        return ScanStatus.DONE, []
+
+    budget = MemoryBudget()
+    store, checkpoints = MemoryManifestStore(), MemoryCheckpoints()
+    store.save(_manifest([make_sample(f"s{i}") for i in range(2)]))
+    scan = FakeScan(budget, [refused_a, done_b, done_b])
+
+    def runner(project: str) -> RunBenchmark:
+        return RunBenchmark(
+            scan=scan,
+            manifests=store,
+            checkpoints=checkpoints,
+            budget=budget,
+            limits=QuotaLimits(),
+            model=MODEL,
+            quota_key=f"{MODEL}@{project}",
+            clock=lambda: T0,
+        )
+
+    first = runner("A").execute(_request())
+    assert first.stopped_reason is not None and f"{MODEL}@A" in first.stopped_reason
+    assert runner("A").execute(_request()).done == 0 and len(scan.calls) == 1
+    # Same run name: the record keeps the model, so another project may finish it.
+    second = runner("B").execute(_request())
+    assert (second.done, second.stopped_reason, second.llm_calls) == (2, None, 2)
+    run = checkpoints.get_run("r1")
+    assert run is not None and run.model == MODEL

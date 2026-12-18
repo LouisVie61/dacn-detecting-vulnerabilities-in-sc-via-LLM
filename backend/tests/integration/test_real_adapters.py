@@ -7,10 +7,10 @@ import pytest
 from vulnscan.adapters.outbound.compilation.crytic_compile_adapter import CryticCompileCompiler
 from vulnscan.adapters.outbound.compilation.solc_version_resolver import SolcVersionResolver
 from vulnscan.adapters.outbound.static_analysis.slither_adapter import SlitherAnalyzer
-from vulnscan.domain.entities.contract import CodeBundle, SourceFile
 from vulnscan.domain.value_objects.assessment.severity import Severity
 from vulnscan.domain.value_objects.assessment.vulnerability_class import VulnerabilityClass
 from vulnscan.domain.value_objects.compilation.compile_status import CompileStatus
+from vulnscan.domain.value_objects.source.code_bundle import CodeBundle, SourceFile
 
 FIXTURES = Path(__file__).parents[2] / "data" / "fixtures"
 
@@ -47,7 +47,8 @@ _WITHDRAW = 18
 
 def _check(resolver: SolcVersionResolver, replacement: str) -> object:
     from vulnscan.application.pipeline.fix_check_stage import check_fixes
-    from vulnscan.domain.entities.finding import Finding, FixEdit
+    from vulnscan.domain.entities.finding import Finding
+    from vulnscan.domain.value_objects.fix.fix_edit import FixEdit
     from vulnscan.domain.value_objects.location.source_span import SourceSpan
 
     bundle = _bundle("simple_vault/SimpleVault.sol")
@@ -75,7 +76,7 @@ _HEAD = (
 
 
 def test_correct_fix_clears_slither_and_has_no_warning(resolver: SolcVersionResolver) -> None:
-    from vulnscan.domain.entities.finding import FixCheck
+    from vulnscan.domain.value_objects.fix.fix_edit import FixCheck
 
     checked = _check(
         resolver,
@@ -88,7 +89,7 @@ def test_correct_fix_clears_slither_and_has_no_warning(resolver: SolcVersionReso
 
 
 def test_gemini_b2_fix_compiles_but_is_flagged(resolver: SolcVersionResolver) -> None:
-    from vulnscan.domain.entities.finding import FixCheck
+    from vulnscan.domain.value_objects.fix.fix_edit import FixCheck
 
     checked = _check(
         resolver,
@@ -102,7 +103,7 @@ def test_gemini_b2_fix_compiles_but_is_flagged(resolver: SolcVersionResolver) ->
 
 
 def test_cosmetic_fix_is_not_fixed(resolver: SolcVersionResolver) -> None:
-    from vulnscan.domain.entities.finding import FixCheck
+    from vulnscan.domain.value_objects.fix.fix_edit import FixCheck
 
     checked = _check(
         resolver,

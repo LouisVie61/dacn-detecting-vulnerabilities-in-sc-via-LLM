@@ -1,10 +1,10 @@
-from vulnscan.domain.entities.contract import CodeBundle, SourceFile
 from vulnscan.domain.entities.finding import Finding
 from vulnscan.domain.services.grounding_rules import ungrounded_reason
 from vulnscan.domain.value_objects.assessment.severity import Severity
 from vulnscan.domain.value_objects.assessment.vulnerability_class import VulnerabilityClass
 from vulnscan.domain.value_objects.location.function_range import FunctionRange
 from vulnscan.domain.value_objects.location.source_span import SourceSpan
+from vulnscan.domain.value_objects.source.code_bundle import CodeBundle, SourceFile
 
 CODE = """contract A {
     constructor() {}
@@ -30,6 +30,26 @@ def test_grounded_when_file_line_and_function_exist() -> None:
     assert ungrounded_reason(_finding(), BUNDLE) is None
     assert ungrounded_reason(_finding(fn="constructor", start=2, end=2), BUNDLE) is None
     assert ungrounded_reason(_finding(fn=None), BUNDLE) is None
+
+
+def _bundle(code: str) -> CodeBundle:
+    return CodeBundle((SourceFile("A.sol", code),), "A.sol")
+
+
+def test_old_style_constructor_may_be_called_constructor() -> None:
+    ranges = (FunctionRange("A.sol", "Vault", "Vault", 2, 3),)
+    bundle = _bundle("contract Vault {\n  function Vault() {\n  }\n}\n")
+    for name in ("constructor", "Vault"):
+        assert ungrounded_reason(_finding(start=2, end=2, fn=name), bundle, ranges) is None
+    assert ungrounded_reason(_finding(start=2, end=2, fn="constructor"), bundle) is None  # text
+
+
+def test_old_style_fallback_is_found_in_the_text() -> None:
+    bundle = _bundle("contract A {\n  function () payable {\n  }\n}\n")
+    assert ungrounded_reason(_finding(start=2, end=2, fn="fallback"), bundle) is None
+    named = _bundle("contract A {\n  function pay() payable {\n  }\n}\n")
+    assert ungrounded_reason(_finding(start=2, end=2, fn="fallback"), named) is not None
+    assert ungrounded_reason(_finding(start=2, end=2, fn="constructor"), named) is not None
 
 
 def test_ungrounded_reasons() -> None:

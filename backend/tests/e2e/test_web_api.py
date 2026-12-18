@@ -4,38 +4,56 @@ import json
 from collections.abc import Callable, Iterator
 from concurrent.futures import Executor, Future
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
 from fakes import FakeCompiler, FakeStaticAnalyzer
-from vulnscan.adapters.outbound.llm.scripted_llm_adapter import ScriptedLlmAdapter
+from vulnscan.adapters.outbound.llm.cached_llm_adapter import CachedLlmAdapter
+from vulnscan.adapters.outbound.llm.scripted_llm_adapter import Reply, ScriptedLlmAdapter
+from vulnscan.application.ports.outbound.reasoning.llm_port import ToolCall
 from vulnscan.bootstrap.container import build_app
 from vulnscan.bootstrap.settings import Settings
 from vulnscan.bootstrap.web_entry import build_web_app
 
 CODE = "pragma solidity ^0.8.19;\ncontract A {\n  function f() external {}\n}\n"
-REPLY = json.dumps(
-    {
-        "findings": [
-            {
-                "title": "Sample finding",
-                "severity": "high",
-                "category": "reentrancy",
-                "file": "A.sol",
-                "function": "f",
-                "line_start": 3,
-                "line_end": 3,
-                "explanation": "e",
-                "recommendation": "r",
-                "exploit_path": ["b1"],
-                "fix_edits": [
-                    {"line_start": 3, "line_end": 3, "replacement": "  function f() internal {}"}
-                ],
-            }
-        ]
-    }
+FINDING: dict[str, object] = {
+    "title": "Sample finding",
+    "severity": "high",
+    "category": "reentrancy",
+    "file": "A.sol",
+    "function": "f",
+    "line_start": 3,
+    "line_end": 3,
+    "explanation": "e",
+    "recommendation": "r",
+    "exploit_path": ["b1"],
+    "fix_edits": [{"line_start": 3, "line_end": 3, "replacement": "  function f() internal {}"}],
+}
+
+
+def _closing(call_id: str) -> ToolCall:
+    checked = [
+        {
+            "subject": "f",
+            "lines": [3],
+            "verdict": "no_issue",
+            "reason": "checked",
+        }
+    ]
+    return ToolCall(call_id, "finish_pass", {"checked": checked})
+
+
+# The default configuration (C2a) answers through tool calls, one turn per review pass.
+TURNS: tuple[Reply, ...] = (
+    (
+        ToolCall("1", "report_findings", {"findings": [FINDING]}),
+        _closing("2"),
+    ),
+    (_closing("3"),),
+    (_closing("4"),),
 )
 
 
@@ -62,7 +80,7 @@ class HeldExecutor(Executor):
         return Future()
 
 
-def _client(tmp_path: Path, replies: list[str], executor: Executor) -> TestClient:
+def _client(tmp_path: Path, replies: list[Reply], executor: Executor) -> TestClient:
     settings = Settings(
         google_api_key=None,
         gemini_model="scripted",
@@ -82,7 +100,7 @@ def _client(tmp_path: Path, replies: list[str], executor: Executor) -> TestClien
 
 @pytest.fixture
 def client(tmp_path: Path) -> Iterator[TestClient]:
-    with _client(tmp_path, [REPLY], InlineExecutor()) as c:
+    with _client(tmp_path, list(TURNS), InlineExecutor()) as c:
         yield c
 
 
@@ -106,6 +124,7 @@ def test_paste_flow_matches_the_ui(client: TestClient) -> None:
 
     report = client.get(f"/api/scans/{scan_id}").json()
     assert report["scan"]["status"] == "done"
+    assert report["scan"]["config"] == "C2a"  # the UI sends no config
     assert [s["status"] for s in report["steps"]] == ["done", "skipped", "done", "done", "done"]
     assert report["summary"]["by_severity"]["high"] == 1
     finding = report["findings"][0]
@@ -163,7 +182,7 @@ def test_unknown_scan_and_bad_format(client: TestClient) -> None:
 
 def test_scan_is_visible_while_queued_and_export_waits(tmp_path: Path) -> None:
     executor = HeldExecutor()
-    with _client(tmp_path, [REPLY], executor) as client:
+    with _client(tmp_path, list(TURNS), executor) as client:
         scan_id = _upload(client, {"A.sol": CODE}).json()["id"]
         report = client.get(f"/api/scans/{scan_id}").json()
         assert report["scan"]["status"] == "running"
@@ -180,7 +199,38 @@ def test_llm_failure_ends_as_failed_scan(tmp_path: Path) -> None:
         scan_id = _upload(client, {"A.sol": CODE}).json()["id"]
         report = client.get(f"/api/scans/{scan_id}").json()
         assert report["scan"]["status"] == "failed"
-        assert "not matching the schema" in report["scan"]["failure_reason"]
+        assert "instead of calling a tool" in report["scan"]["failure_reason"]
+
+
+def test_web_scans_never_answer_from_the_cache(tmp_path: Path) -> None:
+    inner = ScriptedLlmAdapter([*TURNS, *TURNS])
+    settings = Settings(
+        google_api_key=None,
+        gemini_model="scripted",
+        llm_min_interval_seconds=0,
+        var_dir=tmp_path,
+        debug=False,
+    )
+    container = build_app(
+        settings,
+        compiler=FakeCompiler(),
+        static_analyzer=FakeStaticAnalyzer(),
+        llm=CachedLlmAdapter(inner, "scripted", settings.llm_cache_dir),
+    )
+    app, _ = build_web_app(settings, container, InlineExecutor())
+    with TestClient(app) as client:
+        for _ in range(2):  # the same code twice
+            scan_id = _upload(client, {"A.sol": CODE}).json()["id"]
+            assert client.get(f"/api/scans/{scan_id}").json()["scan"]["status"] == "done"
+    assert len(inner.requests) == 2 * len(TURNS)
+
+
+def test_c1_can_still_be_asked_for(tmp_path: Path) -> None:
+    reply = json.dumps({"findings": [FINDING]})
+    with _client(tmp_path, [reply], InlineExecutor()) as client:
+        scan_id = _upload(client, {"A.sol": CODE}, config="C1").json()["id"]
+        report = client.get(f"/api/scans/{scan_id}").json()
+        assert (report["scan"]["config"], report["summary"]["total"]) == ("C1", 1)
 
 
 def test_openapi_exposes_the_report_schema(client: TestClient) -> None:
@@ -199,7 +249,8 @@ def test_serves_the_built_frontend_with_spa_fallback(tmp_path: Path) -> None:
     (dist / "index.html").write_text("<div id=root></div>", encoding="utf-8")
     (dist / "assets" / "app.js").write_text("console.log(1)", encoding="utf-8")
     (tmp_path / "secret.txt").write_text("must not leak", encoding="utf-8")
-    services = WebServices(runner=None, report=None, export=None, history=None)  # type: ignore[arg-type]
+    actions = SimpleNamespace(execute=lambda *args, **kwargs: None)
+    services = WebServices(runner=None, report=None, export=None, history=None, actions=actions)  # type: ignore[arg-type]
     client = TestClient(create_app(services, static_dir=dist))
     assert client.get("/").text == "<div id=root></div>"
     assert client.get("/history").text == "<div id=root></div>"

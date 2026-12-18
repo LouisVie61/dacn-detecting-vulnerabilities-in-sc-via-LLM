@@ -219,3 +219,16 @@ def test_solidifi_reader_turns_bug_log_into_line_ranges(tmp_path: Path) -> None:
     assert sample.labels[0].lines == (3, 4, 5, 6)
     assert sample.labels[0].category is V.FRONT_RUNNING
     assert sample.labels[0].source_category == "TOD"
+
+
+def test_one_projects_refusal_does_not_block_another(tmp_path: Path) -> None:
+    budget = SqliteQuotaBudget(tmp_path / "bench.sqlite3")
+    refused = BudgetedLlmAdapter(
+        _Inner(LlmQuotaExhausted("daily")), "m@A", budget, QuotaLimits(rpd=10, safety=1.0)
+    )
+    with pytest.raises(LlmQuotaExhausted):
+        refused.complete(REQUEST)
+    other = BudgetedLlmAdapter(_Inner(), "m@B", budget, QuotaLimits(rpd=10, safety=1.0))
+    other.complete(REQUEST)
+    assert budget.today("m@A").exhausted and not budget.today("m@B").exhausted
+    assert (budget.today("m@B").calls, budget.today("m").calls) == (1, 0)

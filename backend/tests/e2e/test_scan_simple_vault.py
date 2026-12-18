@@ -11,9 +11,10 @@ from vulnscan.application.dto.scan_request import ScanRequest
 from vulnscan.application.experiments.configurations import ScanConfig
 from vulnscan.bootstrap.container import AppContainer, build_app, build_in_memory
 from vulnscan.bootstrap.settings import Settings
-from vulnscan.domain.entities.contract import SourceFile
-from vulnscan.domain.entities.finding import FixCheck
-from vulnscan.domain.entities.scan_run import ScanStatus, ScanStep, StepStatus
+from vulnscan.domain.entities.scan_run import ScanStatus
+from vulnscan.domain.value_objects.fix.fix_edit import FixCheck
+from vulnscan.domain.value_objects.scanning.step_record import ScanStep, StepStatus
+from vulnscan.domain.value_objects.source.code_bundle import SourceFile
 
 FIXTURE = Path(__file__).parents[2] / "data" / "fixtures" / "simple_vault" / "SimpleVault.sol"
 
@@ -196,9 +197,20 @@ def test_rerun_from_cache_gives_the_same_result_and_is_audited(tmp_path: Path) -
 
     check = app.verify_audit.execute()
     assert check.ok
-    assert check.events == 5  # 2 x (requested, completed) + 1 exported
+    assert check.events == 7  # 2 x (requested, llm.called, completed) + 1 exported
 
     log = (tmp_path / "runs" / f"{second.id}.jsonl").read_text(encoding="utf-8").splitlines()
     kinds = [json.loads(line)["kind"] for line in log]
-    assert kinds == ["environment", "scan.started", "compile", "llm.call", "scan.finished"]
-    assert json.loads(log[3])["data"]["cached"] is True
+    assert [k for k in kinds if k != "finding.verified"] == [
+        "environment",
+        "scan.started",
+        "compile",
+        "step",  # static analysis skipped
+        "llm.request",
+        "llm.call",
+        "step",  # reasoning
+        "step",  # verification
+        "step",  # report
+        "scan.finished",
+    ]
+    assert json.loads(log[kinds.index("llm.call")])["data"]["cached"] is True

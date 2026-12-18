@@ -2,12 +2,13 @@ from collections.abc import Sequence
 
 from fakes import FakeCompiler
 from vulnscan.application.pipeline.fix_check_stage import check_fixes
-from vulnscan.domain.entities.contract import CodeBundle, SourceFile
-from vulnscan.domain.entities.finding import Finding, FixCheck, FixEdit
+from vulnscan.domain.entities.finding import Finding
 from vulnscan.domain.value_objects.assessment.severity import Severity
 from vulnscan.domain.value_objects.assessment.vulnerability_class import VulnerabilityClass
+from vulnscan.domain.value_objects.fix.fix_edit import FixCheck, FixEdit
 from vulnscan.domain.value_objects.location.source_span import SourceSpan
 from vulnscan.domain.value_objects.provenance import Origin
+from vulnscan.domain.value_objects.source.code_bundle import CodeBundle, SourceFile
 
 CODE = """contract A {
     function f() external {

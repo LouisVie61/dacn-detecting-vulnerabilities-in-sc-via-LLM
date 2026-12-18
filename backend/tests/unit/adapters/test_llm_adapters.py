@@ -5,15 +5,17 @@ from typing import Any
 
 import httpx
 import pytest
-from google.genai import errors
+from google.genai import errors, types
 
-from vulnscan.adapters.outbound.llm.cached_llm_adapter import CachedLlmAdapter
+from vulnscan.adapters.outbound.llm.cached_llm_adapter import CachedLlmAdapter, request_key
 from vulnscan.adapters.outbound.llm.gemini_llm_adapter import GeminiLlmAdapter
 from vulnscan.adapters.outbound.llm.scripted_llm_adapter import ScriptedLlmAdapter
 from vulnscan.application.ports.outbound.reasoning.llm_port import (
     LlmCallFailed,
     LlmMessage,
     LlmRequest,
+    ToolCall,
+    ToolResult,
     ToolSpec,
 )
 
@@ -102,11 +104,98 @@ def test_gemini_does_not_retry_client_errors() -> None:
     assert len(models.calls) == 1
 
 
-def test_gemini_rejects_tools_in_v0() -> None:
-    adapter, _ = _gemini([], [])
-    request = LlmRequest(messages=REQUEST.messages, tools=(ToolSpec("get_source", "", {}),))
-    with pytest.raises(LlmCallFailed):
-        adapter.complete(request)
+def _tool_response(signature: bytes = b"\x00\xffsig") -> Any:
+    call = types.FunctionCall(id="c1", name="finish_pass", args={"checked": []})
+    content = types.Content(
+        role="model", parts=[types.Part(function_call=call, thought_signature=signature)]
+    )
+    usage = SimpleNamespace(prompt_token_count=10, candidates_token_count=5, thoughts_token_count=0)
+    candidate = SimpleNamespace(content=content, finish_reason="STOP")
+    return SimpleNamespace(candidates=[candidate], usage_metadata=usage)
+
+
+TOOL_REQUEST = LlmRequest(
+    messages=REQUEST.messages[:2],
+    tools=(ToolSpec("finish_pass", "done", {"type": "object", "properties": {}}),),
+    require_tool=True,
+)
+
+
+def test_gemini_forces_a_tool_call_and_never_runs_tools_itself() -> None:
+    adapter, models = _gemini([_tool_response()], [])
+    response = adapter.complete(TOOL_REQUEST)
+    config = models.calls[0]["config"]
+    calling = config.tool_config.function_calling_config
+    assert calling.mode == types.FunctionCallingConfigMode.ANY
+    assert config.automatic_function_calling.disable is True
+    assert config.response_mime_type is None
+    assert [(c.id, c.name) for c in response.tool_calls] == [("c1", "finish_pass")]
+    assert response.text == ""
+    assert response.provider_state is not None
+
+
+def test_gemini_replays_the_model_turn_with_its_signature() -> None:
+    adapter, models = _gemini([_tool_response(), _tool_response()], [])
+    first = adapter.complete(TOOL_REQUEST)
+    history = (
+        *TOOL_REQUEST.messages,
+        LlmMessage("assistant", tool_calls=first.tool_calls, provider_state=first.provider_state),
+        LlmMessage("tool", tool_results=(ToolResult("c1", "finish_pass", {"ok": True}),)),
+    )
+    adapter.complete(dataclasses.replace(TOOL_REQUEST, messages=history))
+    _, model_turn, results = models.calls[1]["contents"]
+    assert model_turn.parts[0].thought_signature == b"\x00\xffsig"
+    reply = results.parts[0].function_response
+    assert (results.role, reply.id, reply.name, reply.response) == (
+        "user",
+        "c1",
+        "finish_pass",
+        {"ok": True},
+    )
+
+
+def test_gemini_never_reports_the_api_key() -> None:
+    bad = errors.APIError(400, {"error": {"message": "key secret-key-123 is invalid"}})
+    adapter = GeminiLlmAdapter(
+        "secret-key-123",
+        "gemini-test",
+        min_interval_seconds=0,
+        client=SimpleNamespace(models=_FakeModels([bad])),
+    )
+    with pytest.raises(LlmCallFailed) as caught:
+        adapter.complete(REQUEST)
+    assert "secret-key-123" not in str(caught.value)
+
+
+def test_cache_key_of_a_plain_request_is_unchanged() -> None:
+    """Recorded before tool calling was added: C1 must keep hitting its cached answers."""
+    from vulnscan.application.prompts import c1_single_call as prompt
+    from vulnscan.application.prompts.source_listing import build_user_message
+    from vulnscan.domain.value_objects.source.code_bundle import CodeBundle, SourceFile
+
+    bundle = CodeBundle(
+        (SourceFile("A.sol", "contract A {\n  function f() external {}\n}\n"),), "A.sol"
+    )
+    request = LlmRequest(
+        messages=(
+            LlmMessage("system", prompt.SYSTEM_PROMPT),
+            LlmMessage("user", build_user_message(bundle)),
+        ),
+        response_schema=prompt.FINDINGS_SCHEMA,
+    )
+    assert request_key("gemini-3.5-flash-lite", request) == (
+        "d6d532ce5000ec8a41ec43bc6a1f09d2f6772279b1ee8ae3ca2ffd1c76c311ef"
+    )
+
+
+def test_cache_stores_and_replays_a_tool_turn(tmp_path: Path) -> None:
+    call = ToolCall("c1", "finish_pass", {"checked": []})
+    inner = ScriptedLlmAdapter([[call]])
+    cached = CachedLlmAdapter(inner, "m", tmp_path)
+    first = cached.complete(TOOL_REQUEST)
+    second = cached.complete(TOOL_REQUEST)
+    assert second.cached and second.tool_calls == first.tool_calls == (call,)
+    assert len(inner.requests) == 1
 
 
 def test_cache_never_stores_an_empty_answer(tmp_path: Path) -> None:
@@ -128,7 +217,7 @@ def test_bypass_cache_forces_a_new_call_and_overwrites(tmp_path: Path) -> None:
 
 def test_reasoning_retry_does_not_reuse_a_cached_bad_answer(tmp_path: Path) -> None:
     from vulnscan.application.pipeline.reasoning_stage import run_reasoning
-    from vulnscan.domain.entities.contract import CodeBundle, SourceFile
+    from vulnscan.domain.value_objects.source.code_bundle import CodeBundle, SourceFile
 
     bundle = CodeBundle((SourceFile("A.sol", "contract A {}\n"),), "A.sol")
     inner = ScriptedLlmAdapter(["not json", '{"findings": []}'])
@@ -187,3 +276,42 @@ def test_gemini_gives_up_when_overload_retries_exceed_the_wait_budget() -> None:
     with pytest.raises(LlmCallFailed, match="gave up"):
         adapter.complete(REQUEST)
     assert len(models.calls) <= 2  # fails fast instead of looping 4 times
+
+
+def test_gemini_passes_a_thinking_level_and_names_it_for_the_cache() -> None:
+    models = _FakeModels([_response("{}")])
+    adapter = GeminiLlmAdapter(
+        "key",
+        "gemini-test",
+        min_interval_seconds=0,
+        thinking_level="high",
+        client=SimpleNamespace(models=models),
+    )
+    adapter.complete(REQUEST)
+    assert models.calls[0]["config"].thinking_config.thinking_level.value == "HIGH"
+    assert adapter.cache_variant == "thinking_level=high"
+
+
+def test_gemini_refuses_both_thinking_settings() -> None:
+    with pytest.raises(ValueError, match="not both"):
+        GeminiLlmAdapter(
+            "key",
+            "gemini-test",
+            thinking_budget=0,
+            thinking_level="low",
+            client=SimpleNamespace(models=_FakeModels([])),
+        )
+
+
+def test_default_model_settings_leave_cache_keys_as_they_were() -> None:
+    adapter = GeminiLlmAdapter("key", "gemini-test", client=SimpleNamespace(models=_FakeModels([])))
+    assert adapter.cache_variant is None
+    assert request_key("m", REQUEST, adapter.cache_variant) == request_key("m", REQUEST)
+    assert request_key("m", REQUEST, "thinking_level=high") != request_key("m", REQUEST)
+
+
+def test_an_answer_cached_at_one_thinking_level_is_not_used_at_another(tmp_path: Path) -> None:
+    inner = ScriptedLlmAdapter(["minimal", "high"])
+    assert CachedLlmAdapter(inner, "m", tmp_path).complete(REQUEST).text == "minimal"
+    again = CachedLlmAdapter(inner, "m", tmp_path, "thinking_level=high").complete(REQUEST)
+    assert (again.text, again.cached) == ("high", False)

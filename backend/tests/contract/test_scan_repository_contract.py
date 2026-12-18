@@ -13,18 +13,20 @@ from vulnscan.adapters.outbound.storage.sqlite.scan_repository_adapter import (
     SqliteScanRepository,
 )
 from vulnscan.application.ports.outbound.storage.scan_repository_port import ScanRepositoryPort
-from vulnscan.domain.entities.contract import SourceFile
-from vulnscan.domain.entities.finding import Finding, FixCheck, FixEdit, UngroundedFinding
-from vulnscan.domain.entities.scan_run import ScanRun, ScanStatus, ScanStep, StepStatus
+from vulnscan.domain.entities.finding import Finding, UngroundedFinding
+from vulnscan.domain.entities.scan_run import ScanRun, ScanStatus
 from vulnscan.domain.value_objects.assessment.severity import Severity
 from vulnscan.domain.value_objects.assessment.vulnerability_class import VulnerabilityClass
 from vulnscan.domain.value_objects.compilation.compile_status import (
     CompilationResult,
     CompileStatus,
 )
+from vulnscan.domain.value_objects.fix.fix_edit import FixCheck, FixEdit
 from vulnscan.domain.value_objects.location.function_range import FunctionRange
 from vulnscan.domain.value_objects.location.source_span import SourceSpan
 from vulnscan.domain.value_objects.provenance import Origin
+from vulnscan.domain.value_objects.scanning.step_record import ScanStep, StepStatus
+from vulnscan.domain.value_objects.source.code_bundle import SourceFile
 
 T0 = datetime(2026, 11, 15, 8, 0, tzinfo=UTC)
 CODE = "contract A {\n  function f() external {}\n}\n"

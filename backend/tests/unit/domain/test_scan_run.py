@@ -1,6 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
-from vulnscan.domain.entities.scan_run import ScanRun, ScanStatus, ScanStep, StepStatus
+from vulnscan.domain.entities.scan_run import ScanRun, ScanStatus
+from vulnscan.domain.value_objects.scanning.step_record import ScanStep, StepStatus
 
 T0 = datetime(2026, 11, 15, 10, 0, tzinfo=UTC)
 

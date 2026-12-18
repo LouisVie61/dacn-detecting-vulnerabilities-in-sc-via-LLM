@@ -9,13 +9,14 @@ from vulnscan.adapters.outbound.llm.scripted_llm_adapter import ScriptedLlmAdapt
 from vulnscan.application.dto.scan_request import ScanRequest
 from vulnscan.application.experiments.configurations import ScanConfig
 from vulnscan.bootstrap.container import Container, build_in_memory
-from vulnscan.domain.entities.contract import SourceFile
 from vulnscan.domain.entities.finding import Finding
-from vulnscan.domain.entities.scan_run import ScanStatus, ScanStep, StepStatus
+from vulnscan.domain.entities.scan_run import ScanStatus
 from vulnscan.domain.value_objects.assessment.severity import Severity
 from vulnscan.domain.value_objects.assessment.vulnerability_class import VulnerabilityClass
 from vulnscan.domain.value_objects.location.source_span import SourceSpan
 from vulnscan.domain.value_objects.provenance import Origin
+from vulnscan.domain.value_objects.scanning.step_record import ScanStep, StepStatus
+from vulnscan.domain.value_objects.source.code_bundle import SourceFile
 
 CODE = "contract A {\n  function f() external {}\n}\n"
 STATIC = Finding(

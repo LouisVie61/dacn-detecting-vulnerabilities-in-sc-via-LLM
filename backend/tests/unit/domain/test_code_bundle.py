@@ -1,7 +1,7 @@
 import pytest
 
-from vulnscan.domain.entities.contract import CodeBundle, SourceFile
 from vulnscan.domain.errors import InvalidCodeBundle
+from vulnscan.domain.value_objects.source.code_bundle import CodeBundle, SourceFile
 
 
 def _bundle(*files: tuple[str, str], main: str = "A.sol") -> CodeBundle:

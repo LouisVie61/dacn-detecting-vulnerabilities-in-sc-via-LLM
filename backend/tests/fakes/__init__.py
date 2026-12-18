@@ -3,12 +3,12 @@
 from collections.abc import Sequence
 
 from vulnscan.application.ports.outbound.analysis.static_analyzer_port import StaticAnalysisFailed
-from vulnscan.domain.entities.contract import CodeBundle
 from vulnscan.domain.entities.finding import Finding
 from vulnscan.domain.value_objects.compilation.compile_status import (
     CompilationResult,
     CompileStatus,
 )
+from vulnscan.domain.value_objects.source.code_bundle import CodeBundle
 
 
 class FakeCompiler:

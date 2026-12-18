@@ -9,14 +9,15 @@ from vulnbench.application.ports.outbound.benchmark_checkpoint_port import (
     SampleCheckpoint,
 )
 from vulnbench.application.ports.outbound.quota_budget_port import QuotaUsage
-from vulnbench.domain.entities.benchmark_sample import BenchmarkSample, GroundTruthLabel
+from vulnbench.domain.entities.benchmark_sample import BenchmarkSample
 from vulnbench.domain.value_objects.dataset_layer import (
     DatasetLayer,
     LabelOrigin,
     SampleVariant,
 )
-from vulnscan.domain.entities.contract import SourceFile
+from vulnbench.domain.value_objects.ground_truth_label import GroundTruthLabel
 from vulnscan.domain.value_objects.assessment.vulnerability_class import VulnerabilityClass
+from vulnscan.domain.value_objects.source.code_bundle import SourceFile
 
 
 def make_sample(

@@ -1,11 +1,11 @@
 import pytest
 
-from vulnscan.domain.entities.finding import FixEdit
 from vulnscan.domain.errors import InvalidFixEdits, InvalidSourceSpan
 from vulnscan.domain.value_objects.assessment.vulnerability_class import (
     SWC_CODES,
     VulnerabilityClass,
 )
+from vulnscan.domain.value_objects.fix.fix_edit import FixEdit
 from vulnscan.domain.value_objects.location.source_span import SourceSpan
 
 

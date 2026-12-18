@@ -6,8 +6,8 @@ from vulnscan.adapters.outbound.llm.scripted_llm_adapter import ScriptedLlmAdapt
 from vulnscan.application.pipeline.reasoning_stage import run_reasoning
 from vulnscan.application.ports.outbound.reasoning.llm_port import LlmCallFailed
 from vulnscan.application.prompts.c1_single_call import PROMPT_VERSION
-from vulnscan.domain.entities.contract import CodeBundle, SourceFile
 from vulnscan.domain.value_objects.assessment.severity import Severity
+from vulnscan.domain.value_objects.source.code_bundle import CodeBundle, SourceFile
 
 BUNDLE = CodeBundle(
     (SourceFile("A.sol", "contract A {\n  function f() external {}\n}\n"),), "A.sol"
