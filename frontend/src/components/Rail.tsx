@@ -14,7 +14,7 @@ function RailLink({ to, icon, label, active }: { to: string; icon: IconName; lab
       aria-label={label}
       aria-current={active ? "page" : undefined}
       className={
-        "grid h-10 w-10 place-items-center rounded-lg " +
+        "grid h-10 w-10 place-items-center rounded-lg transition-colors " +
         (active ? "bg-accent-soft text-accent" : "text-ink2 hover:bg-surface2 hover:text-ink")
       }
     >
@@ -30,6 +30,9 @@ export function Rail() {
   const toggle = () => {
     const next = theme === "dark" ? "light" : "dark";
     document.documentElement.dataset.theme = next;
+    // Browser chrome on mobile follows the page background of the theme.
+    const background = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", background);
     try {
       localStorage.setItem("vs-theme", next);
     } catch {
@@ -53,7 +56,7 @@ export function Rail() {
         onClick={toggle}
         title={theme === "dark" ? "Light theme" : "Dark theme"}
         aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-        className="mt-auto grid h-10 w-10 place-items-center rounded-lg text-ink2 hover:bg-surface2 hover:text-ink"
+        className="mt-auto grid h-10 w-10 place-items-center rounded-lg text-ink2 transition-colors hover:bg-surface2 hover:text-ink"
       >
         <Icon name={theme === "dark" ? "sun" : "moon"} className="h-5 w-5" />
       </button>

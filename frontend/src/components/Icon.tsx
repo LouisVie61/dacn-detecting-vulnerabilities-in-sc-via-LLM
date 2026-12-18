@@ -13,6 +13,7 @@ const PATHS = {
   right: "M9 6l6 6-6 6",
   clock: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2",
   shield: "M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z",
+  check: "M5 12.5l4.5 4.5L19 7.5",
   x: "M6 6l12 12M18 6L6 18",
   warn: "M12 4l9 16H3zM12 10v4M12 17v.5",
 } as const;

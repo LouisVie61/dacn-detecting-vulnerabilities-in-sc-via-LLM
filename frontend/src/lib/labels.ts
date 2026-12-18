@@ -4,7 +4,7 @@ export const SEVERITY_ORDER: Severity[] = ["high", "medium", "low", "info"];
 
 export const SEVERITY: Record<Severity, { label: string; dot: string; pill: string; edge: string }> = {
   high: { label: "High", dot: "bg-high", pill: "text-high bg-high-bg", edge: "border-l-high" },
-  medium: { label: "Medium", dot: "bg-med", pill: "text-med bg-med-bg", edge: "border-l-med" },
+  medium: { label: "Medium", dot: "bg-med-fill", pill: "text-med bg-med-bg", edge: "border-l-med" },
   low: { label: "Low", dot: "bg-low", pill: "text-low bg-low-bg", edge: "border-l-low" },
   info: { label: "Info", dot: "bg-info", pill: "text-info bg-info-bg", edge: "border-l-info" },
 };
@@ -42,6 +42,15 @@ export const FIX_CHECK = {
 export function formatSeconds(value: number | null | undefined): string {
   if (value == null) return "";
   return `${value.toFixed(1)} s`;
+}
+
+export function formatSize(bytes: number): string {
+  return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
+}
+
+/** `1 finding`, `5,158 scans`. */
+export function formatCount(n: number, noun: string): string {
+  return `${n.toLocaleString("en-GB")} ${noun}${n === 1 ? "" : "s"}`;
 }
 
 export function formatDateTime(iso: string): string {
