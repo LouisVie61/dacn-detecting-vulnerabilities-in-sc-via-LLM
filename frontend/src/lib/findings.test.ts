@@ -4,6 +4,7 @@ import { retryDelay } from "../api/useScanReport";
 import { currentFinding, lineMarks, visibleFindings } from "./findings";
 import { nextIndex } from "./keyboard";
 import { formatCount, formatSize } from "./labels";
+import { DEFAULT_SPLIT, parseSplit, splitPercent } from "./split";
 
 const finding = (id: string, severity: Finding["severity"], line: number, file = "A.sol") =>
   ({ id, severity, title: id, location: { file, line_start: line, line_end: line } }) as Finding;
@@ -42,6 +43,19 @@ describe("keyboard", () => {
     expect(nextIndex("End", 0, 4)).toBe(3);
     expect(nextIndex("a", 0, 4)).toBeNull();
     expect(nextIndex("Home", 0, 0)).toBeNull();
+  });
+});
+
+describe("column split", () => {
+  it("keeps both columns usable", () => {
+    expect(splitPercent(600, 1200)).toBe(50);
+    expect(splitPercent(10, 1000)).toBe(38);
+    expect(splitPercent(990, 1000)).toBe(52);
+  });
+
+  it("ignores a missing or broken saved width", () => {
+    expect([null, "", "abc", "-5", "250"].map(parseSplit)).toEqual(Array(5).fill(DEFAULT_SPLIT));
+    expect(parseSplit("55.5")).toBe(55.5);
   });
 });
 
