@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { createScan, type UploadFile } from "../api/client";
 import { useScanReport } from "../api/useScanReport";
 import { type Draft, InputPane } from "../components/InputPane";
 import { ResultPane } from "../components/ResultPane";
+import { SplitHandle } from "../components/SplitHandle";
 import { useDocumentTitle } from "../lib/documentTitle";
 import { nameForPastedCode } from "../lib/files";
 import { currentFinding, type FindingFilter, lineMarks } from "../lib/findings";
 import { formatCount } from "../lib/labels";
+import { loadSplit, saveSplit, SPLIT_COLUMNS } from "../lib/split";
 
 /** Below this width the two columns stack, so results open under the input. */
 const STACKED = "(max-width: 1099px)";
@@ -21,6 +23,7 @@ export function ScanPage({ draft, setDraft }: { draft: Draft; setDraft: (d: Draf
   const [submitError, setSubmitError] = useState<string | null>(null);
   const submittedHere = useRef(new Set<string>());
   const results = useRef<HTMLElement>(null);
+  const [split, setSplit] = useState(loadSplit);
   const [filter, setFilter] = useState<FindingFilter>(null);
   const [selected, setSelected] = useState<string | null>(null);
   useDocumentTitle(report?.scan.main_file ?? null);
@@ -77,7 +80,10 @@ export function ScanPage({ draft, setDraft }: { draft: Draft; setDraft: (d: Draf
     [done, mainFile, inSync],
   );
   return (
-    <div className="grid min-w-0 flex-1 min-[1100px]:grid-cols-[minmax(380px,40%)_minmax(0,1fr)]">
+    <div
+      className="grid min-w-0 flex-1 min-[1100px]:grid-cols-(--columns)"
+      style={{ "--split": `${split}%`, "--columns": SPLIT_COLUMNS } as CSSProperties}
+    >
       <InputPane
         draft={draft}
         onChange={setDraft}
@@ -90,6 +96,13 @@ export function ScanPage({ draft, setDraft }: { draft: Draft; setDraft: (d: Draf
           setFilter(null);
           setSelected(finding.id);
           if (window.matchMedia(STACKED).matches) document.getElementById("finding")?.scrollIntoView();
+        }}
+      />
+      <SplitHandle
+        percent={split}
+        onChange={(percent) => {
+          setSplit(percent);
+          saveSplit(percent);
         }}
       />
       <main ref={results} aria-label="Results" className="thin min-w-0 overflow-y-auto p-4 min-[1100px]:h-screen lg:p-6">
