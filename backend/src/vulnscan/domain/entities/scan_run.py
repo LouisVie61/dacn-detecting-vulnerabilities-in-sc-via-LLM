@@ -67,6 +67,11 @@ class ScanRun:
         self.finished_at = at
 
     @property
+    def main_findings(self) -> list[Finding]:
+        """What counts as found: everything but the notes."""
+        return [f for f in self.findings if not f.note]
+
+    @property
     def duration_seconds(self) -> float | None:
         if self.finished_at is None:
             return None

@@ -9,7 +9,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from vulnbench.application.dto.benchmark import MergeRunsReport, MergeRunsRequest
+from vulnbench.application.dto.benchmark_run import MergeRunsReport, MergeRunsRequest
 from vulnbench.application.ports.outbound.benchmark_checkpoint_port import (
     BenchmarkCheckpointPort,
     BenchmarkRunInfo,

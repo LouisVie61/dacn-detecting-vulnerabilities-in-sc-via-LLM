@@ -26,7 +26,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from vulnscan.adapters.inbound.web import schemas
-from vulnscan.adapters.inbound.web.job_runner import ScanJobRunner
+from vulnscan.adapters.inbound.web.job_runner import ScanJobRunner, ScanQueueFull
 from vulnscan.application.dto.scan_request import ScanRequest
 from vulnscan.application.experiments.configurations import ScanConfig
 from vulnscan.application.ports.inbound.export_report_port import ExportReportPort
@@ -185,9 +185,9 @@ def create_app(
             str | None, Form(description="Main file, required when there are several files")
         ] = None,
         config: Annotated[
-            Literal["C0", "C1", "C2a"],
-            Form(description="How to scan. The web UI sends none and gets C2a"),
-        ] = "C2a",
+            Literal["C0", "C2a-v2"],
+            Form(description="How to scan. The web UI sends none and gets C2a-v2"),
+        ] = "C2a-v2",
     ) -> schemas.ScanCreated:
         sources = await _read_sources(files, paths)
         if main is not None:
@@ -207,6 +207,8 @@ def create_app(
             run, _ = services.runner.submit(request)
         except DomainError as exc:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        except ScanQueueFull as exc:
+            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, str(exc)) from exc
         return schemas.ScanCreated(
             id=run.id,
             status=run.status.value,
@@ -224,7 +226,7 @@ def create_app(
         items = []
         for run in result.items:
             counts = {s: 0 for s in ("high", "medium", "low", "info")}
-            for f in run.findings:
+            for f in run.main_findings:
                 counts[f.severity.value] += 1
             items.append(
                 schemas.ScanListItem(

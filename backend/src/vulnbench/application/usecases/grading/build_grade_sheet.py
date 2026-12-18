@@ -3,7 +3,7 @@ plus a separate key to join the grades back."""
 
 import random
 
-from vulnbench.application.dto.benchmark import GradeSheetReport, GradeSheetRequest
+from vulnbench.application.dto.grading import GradeSheetReport, GradeSheetRequest
 from vulnbench.application.ports.outbound.grading_store_port import GradingSheet, GradingStorePort
 from vulnbench.domain.services.grading_sample import Row, blind, sample_rows, shows_file
 

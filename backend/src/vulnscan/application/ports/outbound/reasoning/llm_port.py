@@ -3,12 +3,19 @@ from dataclasses import dataclass
 from typing import Literal, Protocol
 
 
+@dataclass(frozen=True, slots=True)
+class LlmUsage:
+    input_tokens: int = 0
+    output_tokens: int = 0  # includes `thought_tokens`
+    thought_tokens: int = 0
+
+
 class LlmCallFailed(Exception):
     """LLM call failed after the adapter retried according to its own policy."""
 
     def __init__(self, message: str, provider_errors: tuple[str, ...] = ()) -> None:
         super().__init__(message)
-        self.provider_errors = provider_errors  # one entry per failed attempt at the provider
+        self.provider_errors = provider_errors  # one entry per failed request to the provider
 
 
 class LlmQuotaExhausted(LlmCallFailed):
@@ -16,7 +23,14 @@ class LlmQuotaExhausted(LlmCallFailed):
 
 
 class LlmEmptyResponse(LlmCallFailed):
-    """The model answered with neither text nor a usable tool call; one retry may help."""
+    """The model answered with neither text nor a usable tool call; one retry may help.
+    `usage` is what that answer cost."""
+
+    def __init__(
+        self, message: str, provider_errors: tuple[str, ...] = (), usage: LlmUsage = LlmUsage()
+    ) -> None:
+        super().__init__(message, provider_errors)
+        self.usage = usage
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,13 +78,6 @@ class LlmRequest:
     tools: tuple[ToolSpec, ...] = ()
     bypass_cache: bool = False  # retry: skip any cached answer for this request
     require_tool: bool = False  # the model must answer by calling a tool
-
-
-@dataclass(frozen=True, slots=True)
-class LlmUsage:
-    input_tokens: int = 0
-    output_tokens: int = 0  # includes `thought_tokens`
-    thought_tokens: int = 0
 
 
 @dataclass(frozen=True, slots=True)

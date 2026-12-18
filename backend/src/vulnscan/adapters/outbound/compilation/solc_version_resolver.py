@@ -74,12 +74,6 @@ def satisfies(version: Version, constraint: str) -> bool:
     return False
 
 
-def best_version(constraint: str, available: Iterable[str]) -> str | None:
-    """Lowest version satisfying the condition."""
-    candidates = [v for v in available if satisfies(parse_version(v), constraint)]
-    return min(candidates, key=parse_version) if candidates else None
-
-
 def candidate_versions(constraint: str, available: Iterable[str]) -> list[str]:
     """Versions to try, in order: lowest, then highest (if different)."""
     matching = sorted(

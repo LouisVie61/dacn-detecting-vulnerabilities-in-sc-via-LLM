@@ -12,7 +12,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from vulnbench.application.dto.benchmark import BenchmarkManifest, ManifestSample, SourceRevision
+from vulnbench.application.dto.dataset import BenchmarkManifest, ManifestSample, SourceRevision
 from vulnbench.application.ports.outbound.manifest_store_port import (
     ManifestIntegrityError,
 )

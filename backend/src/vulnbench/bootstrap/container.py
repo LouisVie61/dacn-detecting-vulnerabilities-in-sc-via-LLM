@@ -9,7 +9,7 @@ may be running one in the same database.
 
 from collections.abc import Callable
 
-from vulnbench.adapters.inbound.cli.benchmark_commands import BatchServices
+from vulnbench.adapters.inbound.cli.batch_services import BatchServices
 from vulnbench.adapters.outbound.llm.budgeted_llm_adapter import BudgetedLlmAdapter
 from vulnbench.adapters.outbound.source.code4rena_source import Code4renaSource
 from vulnbench.adapters.outbound.source.self_built_source import SelfBuiltSource
@@ -23,15 +23,15 @@ from vulnbench.adapters.outbound.storage.grading_files_adapter import LocalFsGra
 from vulnbench.adapters.outbound.storage.manifest_store_adapter import LocalFsManifestStore
 from vulnbench.application.ports.outbound.dataset_source_port import DatasetSourcePort
 from vulnbench.application.ports.outbound.quota_budget_port import QuotaLimits
-from vulnbench.application.usecases.budget_curve import BudgetCurve
-from vulnbench.application.usecases.build_dataset import BuildDataset
-from vulnbench.application.usecases.build_grade_sheet import BuildGradeSheet
-from vulnbench.application.usecases.compute_metrics import ComputeMetrics
-from vulnbench.application.usecases.derive_dataset import DeriveDataset
-from vulnbench.application.usecases.merge_runs import MergeRuns
-from vulnbench.application.usecases.read_grades import ReadGrades
-from vulnbench.application.usecases.run_benchmark import RunBenchmark
-from vulnbench.application.usecases.score_benchmark import ScoreBenchmark
+from vulnbench.application.usecases.dataset.build_dataset import BuildDataset
+from vulnbench.application.usecases.dataset.derive_dataset import DeriveDataset
+from vulnbench.application.usecases.grading.build_grade_sheet import BuildGradeSheet
+from vulnbench.application.usecases.grading.read_grades import ReadGrades
+from vulnbench.application.usecases.running.merge_runs import MergeRuns
+from vulnbench.application.usecases.running.run_benchmark import RunBenchmark
+from vulnbench.application.usecases.scoring.budget_curve import BudgetCurve
+from vulnbench.application.usecases.scoring.compute_metrics import ComputeMetrics
+from vulnbench.application.usecases.scoring.score_benchmark import ScoreBenchmark
 from vulnbench.bootstrap.settings import BenchSettings
 from vulnscan.adapters.outbound.compilation.crytic_compile_adapter import CryticCompileCompiler
 from vulnscan.adapters.outbound.compilation.solc_version_resolver import SolcVersionResolver

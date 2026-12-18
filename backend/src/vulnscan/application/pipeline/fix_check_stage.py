@@ -7,8 +7,8 @@
       and the fix still has it, `not_fixed`. If the original has no matching warning the result is
       inconclusive, keep `compiled`.
 
-Step 4 is only used to assess the fix; it never adds or removes findings, so C1 remains "plain LLM"
-for detection.
+Step 4 is only used to assess the fix; it never adds or removes findings, so a configuration
+reports what its own method found.
 """
 
 from collections.abc import Sequence

@@ -8,6 +8,9 @@ from vulnscan.domain.value_objects.source.code_bundle import SourceFile
 class ScanRequest:
     files: tuple[SourceFile, ...]
     main_path: str
-    config: ScanConfig = ScanConfig.C1
+    config: ScanConfig = ScanConfig.C2A_V2
     actor: str = "local"
     bypass_llm_cache: bool = False  # benchmark repeat runs: ask the LLM again, skip cached answers
+    # Keep what was found when a later LLM call fails. Off in the benchmark: a partial sample must
+    # be rerun, not scored as if it were complete.
+    keep_partial: bool = True

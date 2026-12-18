@@ -203,14 +203,14 @@ class SqliteQuotaBudget:
             exhausted=bool(row["exhausted"]),
         )
 
-    def record(self, model: str, input_tokens: int, output_tokens: int) -> None:
+    def record(self, model: str, input_tokens: int, output_tokens: int, requests: int = 1) -> None:
         with connect(self._path) as conn:
             conn.execute(
-                "INSERT INTO llm_quota_days VALUES (?, ?, 1, ?, ?, 0) "
-                "ON CONFLICT (model, quota_day) DO UPDATE SET calls = calls + 1, "
+                "INSERT INTO llm_quota_days VALUES (?, ?, ?, ?, ?, 0) "
+                "ON CONFLICT (model, quota_day) DO UPDATE SET calls = calls + excluded.calls, "
                 "input_tokens = input_tokens + excluded.input_tokens, "
                 "output_tokens = output_tokens + excluded.output_tokens",
-                (model, self._day(), input_tokens, output_tokens),
+                (model, self._day(), requests, input_tokens, output_tokens),
             )
 
     def mark_exhausted(self, model: str) -> None:

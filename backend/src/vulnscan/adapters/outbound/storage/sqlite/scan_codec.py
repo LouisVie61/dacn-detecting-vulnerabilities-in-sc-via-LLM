@@ -33,6 +33,7 @@ def finding_to_dict(f: Finding) -> dict[str, Any]:
         "fix_diff": f.fix_diff,
         "fix_check": f.fix_check.value,
         "fix_warnings": list(f.fix_warnings),
+        "note": f.note,
     }
 
 
@@ -52,6 +53,7 @@ def finding_from_dict(d: dict[str, Any]) -> Finding:
         fix_diff=d["fix_diff"],
         fix_check=FixCheck(d["fix_check"]),
         fix_warnings=tuple(d["fix_warnings"]),
+        note=d.get("note", False),  # absent in scans stored before notes existed
     )
 
 

@@ -18,10 +18,13 @@ from vulnbench.application.ports.outbound.quota_budget_port import (
     QuotaLimits,
 )
 from vulnscan.application.ports.outbound.reasoning.llm_port import (
+    LlmCallFailed,
+    LlmEmptyResponse,
     LlmPort,
     LlmQuotaExhausted,
     LlmRequest,
     LlmResponse,
+    LlmUsage,
 )
 
 _WINDOW_SECONDS = 60.0
@@ -74,13 +77,25 @@ class BudgetedLlmAdapter:
             self._wait_for_room(estimate)
             try:
                 response = self._inner.complete(request)
-            except LlmQuotaExhausted:
-                self._budget.mark_exhausted(self._key)
+            except LlmCallFailed as exc:
+                # Failed requests count against the quota too (assumed: counting high is safe).
+                spent = exc.usage if isinstance(exc, LlmEmptyResponse) else LlmUsage()
+                self._spend(spent, len(exc.provider_errors), estimate)
+                if isinstance(exc, LlmQuotaExhausted):
+                    self._budget.mark_exhausted(self._key)
                 raise
-            tokens = response.usage.input_tokens or estimate
-            self._window.append((self._clock(), tokens))
-        self._budget.record(self._key, response.usage.input_tokens, response.usage.output_tokens)
+            self._spend(response.usage, len(response.provider_errors) + 1, estimate)
         return response
+
+    def _spend(self, usage: LlmUsage, requests: int, estimate: int) -> None:
+        if not requests:
+            return  # nothing reached the provider
+        now = self._clock()
+        self._window.append((now, usage.input_tokens or estimate))
+        # The provider reports no usage for a failed request; the minute limit assumes it was
+        # sized like this one. The day's token totals keep reported usage only.
+        self._window.extend((now, estimate) for _ in range(requests - 1))
+        self._budget.record(self._key, usage.input_tokens, usage.output_tokens, requests)
 
     def _wait_for_room(self, estimate: int) -> None:
         rpm = self._limits.usable(self._limits.rpm)

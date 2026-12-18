@@ -25,7 +25,7 @@ interval. All randomness goes through the `random.Random` passed in.
 import math
 import random
 from collections import defaultdict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 Interval = tuple[float, float, float]  # point, low, high
@@ -217,9 +217,6 @@ def layer_metrics(
         findings_per_sample=_ratio(len(findings), n),
         seconds_per_sample=_ratio(sum(o.seconds for o in outcomes), n),
     )
-
-
-VerdictParser = Callable[[str], bool | None]
 
 
 def parse_verdict(text: str) -> bool | None:

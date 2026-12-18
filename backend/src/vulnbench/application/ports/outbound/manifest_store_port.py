@@ -1,6 +1,6 @@
 from typing import Protocol
 
-from vulnbench.application.dto.benchmark import BenchmarkManifest
+from vulnbench.application.dto.dataset import BenchmarkManifest
 
 
 class ManifestIntegrityError(Exception):

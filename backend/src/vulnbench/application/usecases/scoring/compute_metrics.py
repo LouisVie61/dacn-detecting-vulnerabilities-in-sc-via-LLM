@@ -9,13 +9,14 @@ its findings are those of its `clean` twin for C0) uses the grades of its layer.
 import random
 from collections import defaultdict
 
-from vulnbench.application.dto.benchmark import MetricsReport, MetricsRequest, MetricsRow
+from vulnbench.application.dto.scoring import MetricsReport, MetricsRequest, MetricsRow
 from vulnbench.application.ports.outbound.benchmark_checkpoint_port import (
     BenchmarkCheckpointPort,
     SampleState,
 )
 from vulnbench.application.ports.outbound.manifest_store_port import ManifestStorePort
-from vulnbench.application.usecases.score_benchmark import UnknownBenchmarkRun
+from vulnbench.application.usecases.scoring.score_benchmark import UnknownBenchmarkRun
+from vulnbench.application.usecases.scoring.scored_findings import scored_findings
 from vulnbench.domain.services.label_matching import FindingRef, match_findings
 from vulnbench.domain.services.metrics import (
     FindingOutcome,
@@ -59,9 +60,10 @@ class ComputeMetrics:
             if run is None:
                 continue
             done += 1
+            findings = scored_findings(run, request.without_notes)
             refs = [
                 FindingRef(f.id, f.span.file, f.span.line_start, f.span.line_end, f.category)
-                for f in run.findings
+                for f in findings
             ]
             result = match_findings(sample.labels, refs, request.tolerance)
             on_label = result.findings_on_label
@@ -84,7 +86,7 @@ class ComputeMetrics:
                             f.id in on_label,
                             f.id in result.findings_on_label_strict,
                         )
-                        for f in run.findings
+                        for f in findings
                     ),
                     decoys=len(sample.decoys),
                     decoys_hit_strict=len(decoy.labels_detected_strict),
@@ -92,7 +94,7 @@ class ComputeMetrics:
                     seconds=cp.seconds,
                 )
             )
-            for f in run.findings:
+            for f in findings:
                 verdict = request.grades.get((sample.id, f.id))
                 if f.id not in on_label and verdict is not None:
                     grades[layer][f.category.value].append(verdict)

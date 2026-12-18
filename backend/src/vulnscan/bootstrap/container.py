@@ -3,7 +3,7 @@
 import importlib.metadata
 import platform
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -15,13 +15,6 @@ from vulnscan.adapters.outbound.llm.unavailable_llm_adapter import UnavailableLl
 from vulnscan.adapters.outbound.reporting.html_report_adapter import HtmlReportRenderer
 from vulnscan.adapters.outbound.reporting.markdown_report_adapter import MarkdownReportRenderer
 from vulnscan.adapters.outbound.static_analysis.slither_adapter import SlitherAnalyzer
-from vulnscan.adapters.outbound.storage.in_memory.artifact_store_adapter import (
-    InMemoryArtifactStore,
-)
-from vulnscan.adapters.outbound.storage.in_memory.audit_log_adapter import InMemoryAuditLog
-from vulnscan.adapters.outbound.storage.in_memory.scan_repository_adapter import (
-    InMemoryScanRepository,
-)
 from vulnscan.adapters.outbound.storage.local_fs.artifact_store_adapter import (
     LocalFsArtifactStore,
 )
@@ -57,18 +50,8 @@ INTERRUPTED = "The process was stopped while the scan was running"
 
 
 @dataclass
-class Container:
-    """In-memory wiring, for tests and trial runs."""
-
-    scan_contract: ScanContract
-    artifacts: InMemoryArtifactStore
-    scans: InMemoryScanRepository
-    audit: InMemoryAuditLog
-
-
-@dataclass
 class AppContainer:
-    """Full wiring for the CLI (and web)."""
+    """Full wiring for the CLI and the web API."""
 
     compiler: CompilerPort
     scan_contract: ScanContract
@@ -81,32 +64,6 @@ class AppContainer:
     scans: ScanRepositoryPort
     audit: AuditLogPort
     artifacts: ArtifactStorePort
-
-
-def build_in_memory(
-    *,
-    compiler: CompilerPort,
-    static_analyzer: StaticAnalyzerPort,
-    llm: LlmPort,
-    clock: Callable[[], datetime] | None = None,
-    new_id: Callable[[], str] | None = None,
-    run_log: RunLogPort | None = None,
-) -> Container:
-    artifacts = InMemoryArtifactStore()
-    scans = InMemoryScanRepository()
-    audit = InMemoryAuditLog()
-    use_case = ScanContract(
-        compiler=compiler,
-        static_analyzer=static_analyzer,
-        llm=llm,
-        artifacts=artifacts,
-        scans=scans,
-        audit=audit,
-        clock=clock,
-        new_id=new_id,
-        run_log=run_log,
-    )
-    return Container(use_case, artifacts, scans, audit)
 
 
 def tool_versions() -> dict[str, str]:

@@ -15,7 +15,7 @@ import random
 from datetime import date
 from pathlib import Path
 
-from vulnbench.application.dto.benchmark import SourceRevision
+from vulnbench.application.dto.dataset import SourceRevision
 from vulnbench.domain.entities.benchmark_sample import BenchmarkSample
 from vulnbench.domain.services.bug_injection import (
     inject,

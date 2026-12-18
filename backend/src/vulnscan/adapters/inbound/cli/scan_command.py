@@ -59,12 +59,14 @@ def _print_summary(run: ScanRun, written: list[Path]) -> None:
     if run.status is ScanStatus.FAILED:
         typer.secho(f"Stopped: {run.failure_reason}", fg=typer.colors.RED)
     else:
+        main = run.main_findings
+        notes = len(run.findings) - len(main)
         counts: dict[str, int] = {}
-        for f in run.findings:
+        for f in main:
             counts[f.severity.value] = counts.get(f.severity.value, 0) + 1
         summary = ", ".join(f"{n} {_SEVERITY_LABEL[s].lower()}" for s, n in counts.items())
-        typer.echo(f"{len(run.findings)} findings" + (f" ({summary})" if summary else ""))
-        for f in run.findings:
+        typer.echo(f"{len(main)} findings" + (f" ({summary})" if summary else ""))
+        for f in main:
             fix = {
                 "compiled": "fix proposed",
                 "not_fixed": "fix does not resolve the issue",
@@ -77,6 +79,8 @@ def _print_summary(run: ScanRun, written: list[Path]) -> None:
                 f"  {f.id} [{_SEVERITY_LABEL[f.severity.value]:<10}] {f.title}"
                 f" · {f.function or '-'}:{f.span.line_start} {fix}"
             )
+        if notes:
+            typer.echo(f"{notes} notes: good practice and owner risk (see appendix of the report)")
         if run.ungrounded:
             typer.echo(f"{len(run.ungrounded)} unanchored findings (see appendix in JSON)")
     if run.duration_seconds is not None:
@@ -130,8 +134,8 @@ def build_app(services: CliServices) -> typer.Typer:
         path: Annotated[Path, typer.Argument(help="A .sol file or a project directory")],
         config: Annotated[
             ScanConfig,
-            typer.Option("--config", "-c", help="C0, C1 or C2a"),
-        ] = ScanConfig.C1,
+            typer.Option("--config", "-c", help="C0 or C2a-v2"),
+        ] = ScanConfig.C2A_V2,
         main: Annotated[str | None, typer.Option(help="Main file when scanning a folder")] = None,
         out: Annotated[
             Path | None, typer.Option(help="Directory for reports (default backend/var/reports)")
@@ -164,7 +168,7 @@ def build_app(services: CliServices) -> typer.Typer:
         typer.echo(f"Page {result.page}/{pages} · {result.total} scans")
         for run in result.items:
             counts: dict[str, int] = {}
-            for f in run.findings:
+            for f in run.main_findings:
                 counts[f.severity.value] = counts.get(f.severity.value, 0) + 1
             outcome = (
                 "could not be scanned"

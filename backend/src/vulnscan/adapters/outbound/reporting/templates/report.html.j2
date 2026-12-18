@@ -124,6 +124,10 @@ table.steps th { color: var(--ink2); font-weight: 500; font-size: 12px; }
 
   <section class="card">
     <h2>Appendix</h2>
+    {% if report.notes %}
+    <h4>Notes: good practice and owner risk</h4>
+    <ul>{% for f in report.notes %}<li>{{ f.id }} {{ f.title }} <span class="mono meta">({{ labels.SEVERITY[f.severity] }}, {{ f.location.file }}, line {{ f.location.line_start }})</span>: {{ f.explanation }}</li>{% endfor %}</ul>
+    {% endif %}
     <h4>Findings not anchored to code</h4>
     {% if report.ungrounded %}
     <ul>{% for u in report.ungrounded %}<li>{{ u.finding.title }} <span class="mono meta">({{ u.finding.location.file }}, line {{ u.finding.location.line_start }})</span>: {{ u.reason }}</li>{% endfor %}</ul>

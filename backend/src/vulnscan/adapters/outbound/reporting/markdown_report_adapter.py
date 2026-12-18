@@ -47,7 +47,15 @@ class MarkdownReportRenderer:
         for f in report["findings"]:
             out += self._finding(report, f)
 
-        out += ["## 4. Appendix", "", "### Findings not anchored to code", ""]
+        out += ["## 4. Appendix", ""]
+        if report.get("notes"):
+            out += ["### Notes: good practice and owner risk", ""]
+            for f in report["notes"]:
+                where = labels.location_text(f)
+                severity = labels.SEVERITY[f["severity"]]
+                out.append(f"- {f['id']} {f['title']} ({severity}, {where}): {f['explanation']}")
+            out.append("")
+        out += ["### Findings not anchored to code", ""]
         if report["ungrounded"]:
             for u in report["ungrounded"]:
                 where = labels.location_text(u["finding"])

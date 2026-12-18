@@ -11,6 +11,7 @@ from typing import Literal
 
 from vulnscan.application.ports.outbound.reasoning.llm_port import (
     LlmCallFailed,
+    LlmEmptyResponse,
     LlmMessage,
     LlmPort,
     LlmRequest,
@@ -80,7 +81,7 @@ class LlmTracer:
         self._logged = 0
 
     def start_conversation(self) -> None:
-        """The next call opens a new history: log it, and its tool declarations, in full."""
+        """The next request shares no message with the ones before."""
         self._logged = 0
 
     def complete(
@@ -114,9 +115,18 @@ class LlmTracer:
             response = self._llm.complete(request)
         except Exception as exc:
             errors = exc.provider_errors if isinstance(exc, LlmCallFailed) else ()
+            # An empty answer is paid for: the run log must count its tokens too.
+            spent: dict[str, object] = {}
+            if isinstance(exc, LlmEmptyResponse):
+                spent = {
+                    "input_tokens": exc.usage.input_tokens,
+                    "output_tokens": exc.usage.output_tokens,
+                    "thought_tokens": exc.usage.thought_tokens,
+                }
             self._emit(
                 "llm.call",
                 base
+                | spent
                 | {
                     "outcome": "error",
                     "error_type": type(exc).__name__,

@@ -31,7 +31,7 @@ from pathlib import Path
 
 from vulnbench.adapters.outbound.source.git_revision import head_commit
 from vulnbench.adapters.outbound.source.import_closure import ImportResolver
-from vulnbench.application.dto.benchmark import SourceRevision
+from vulnbench.application.dto.dataset import SourceRevision
 from vulnbench.domain.entities.benchmark_sample import BenchmarkSample
 from vulnbench.domain.errors import InvalidBenchmarkSample
 from vulnbench.domain.services.finding_title_class import class_from_title

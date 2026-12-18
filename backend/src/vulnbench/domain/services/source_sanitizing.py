@@ -91,10 +91,3 @@ def apply_renames(text: str, mapping: Mapping[str, str]) -> str:
     for i in range(0, len(parts), 2):
         parts[i] = _IDENTIFIER.sub(lambda m: mapping.get(m.group(0), m.group(0)), parts[i])
     return "".join(parts)
-
-
-def rename_identifiers(
-    text: str, is_revealing: Callable[[str], bool], prefix: str = "x"
-) -> tuple[str, dict[str, str]]:
-    mapping = plan_renames([text], is_revealing, prefix)
-    return apply_renames(text, mapping), mapping

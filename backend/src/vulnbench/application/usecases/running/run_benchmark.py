@@ -13,11 +13,8 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 
-from vulnbench.application.dto.benchmark import (
-    BenchmarkRunRequest,
-    BenchmarkRunSummary,
-    ManifestSample,
-)
+from vulnbench.application.dto.benchmark_run import BenchmarkRunRequest, BenchmarkRunSummary
+from vulnbench.application.dto.dataset import ManifestSample
 from vulnbench.application.ports.outbound.benchmark_checkpoint_port import (
     BenchmarkCheckpointPort,
     BenchmarkRunInfo,
@@ -152,6 +149,7 @@ class RunBenchmark:
             config=request.config,
             actor="benchmark",
             bypass_llm_cache=request.bypass_llm_cache,
+            keep_partial=False,
         )
         try:
             run = self._scan.execute(scan_request)

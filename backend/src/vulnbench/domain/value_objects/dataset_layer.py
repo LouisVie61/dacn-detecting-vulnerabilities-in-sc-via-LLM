@@ -13,11 +13,10 @@ class DatasetLayer(StrEnum):
 
 class SampleVariant(StrEnum):
     """`original`: code as published. `clean`: comments blanked and revealing names renamed,
-    line numbers unchanged. `transformed`: behavior-preserving rewrite (L5)."""
+    line numbers unchanged."""
 
     ORIGINAL = "original"
     CLEAN = "clean"
-    TRANSFORMED = "transformed"
 
 
 class LabelOrigin(StrEnum):

@@ -12,7 +12,7 @@ from datetime import date
 from pathlib import Path
 
 from vulnbench.adapters.outbound.source.git_revision import head_commit
-from vulnbench.application.dto.benchmark import SourceRevision
+from vulnbench.application.dto.dataset import SourceRevision
 from vulnbench.domain.entities.benchmark_sample import BenchmarkSample
 from vulnbench.domain.value_objects.dataset_layer import (
     DatasetLayer,

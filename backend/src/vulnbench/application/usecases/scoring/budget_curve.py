@@ -7,14 +7,15 @@ a run limited to k turns. A single-call run has one point.
 from collections import defaultdict
 from dataclasses import dataclass
 
-from vulnbench.application.dto.benchmark import CurveReport, CurveRequest, CurveRow
+from vulnbench.application.dto.scoring import CurveReport, CurveRequest, CurveRow
 from vulnbench.application.ports.outbound.benchmark_checkpoint_port import (
     BenchmarkCheckpointPort,
     SampleState,
 )
 from vulnbench.application.ports.outbound.manifest_store_port import ManifestStorePort
 from vulnbench.application.traces.turn_costs import ScanTrace, read_trace
-from vulnbench.application.usecases.score_benchmark import UnknownBenchmarkRun
+from vulnbench.application.usecases.scoring.score_benchmark import UnknownBenchmarkRun
+from vulnbench.application.usecases.scoring.scored_findings import scored_findings
 from vulnbench.domain.entities.benchmark_sample import BenchmarkSample
 from vulnbench.domain.services.label_matching import FindingRef, match_findings
 from vulnbench.domain.value_objects.dataset_layer import DatasetSplit
@@ -72,7 +73,7 @@ class BudgetCurve:
             for turn in range(1, turns + 1):
                 refs = [
                     FindingRef(f.id, f.span.file, f.span.line_start, f.span.line_end, f.category)
-                    for f in run.findings
+                    for f in scored_findings(run, request.without_notes)
                     if trace.found_in.get(
                         (f.span.file, f.span.line_start, f.span.line_end, f.category.value), 1
                     )

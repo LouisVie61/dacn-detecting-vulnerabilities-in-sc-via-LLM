@@ -76,57 +76,31 @@ class ConsoleRunLog:
                 f"{f.get('function') or '-'}  {f['title']}"
                 for f in d["findings"]
             ]
-        if kind == "reasoning.start":
-            passes = f", passes {', '.join(d['passes'])}" if d.get("passes") else ""
-            return [f"REASON   {d['prompt_version']}, limits {d['limits']}{passes}"]
-        if kind == "pass.started":
-            return [f"PASS     {d['pass']} started at turn {d['turn']}, new conversation"]
-        if kind in ("pass.accepted", "pass.rejected"):
-            verb = kind.removeprefix("pass.")
-            problems = f"  problems: {'; '.join(d['problems'])}" if d["problems"] else ""
-            return [f"PASS     {d['pass']} {verb}, {d['checked']} checked{problems}"]
         if kind == "llm.request":
             return self._request(short, d)
         if kind == "llm.call":
             return self._call(short, d)
-        if kind == "tool.result":
+        if kind == "review.sheet":
             return [
-                f"TOOL     turn {d['turn']}, {d['name']}",
-                f"--- [{short}] turn {d['turn']} tool result: {d['name']} ---",
-                _pretty(d["result"]),
+                f"REVIEW   call {d['turn']}: {d['functions']} functions, "
+                f"{d['harm']} marked harmful, {d['findings']} findings, "
+                f"{len(d['rejected'])} malformed"
             ]
-        if kind == "finding.recorded":
-            return [
-                f"  + {d['record_id']} {d['severity']} {d['category']} {d['file']}:{d['lines']} "
-                f'{d.get("function") or "-"}  "{d["title"]}"'
-            ]
-        if kind == "finding.rejected":
-            return [f"  - rejected: {d['reason']}"]
-        if kind == "reasoning.end":
-            passes = (
-                f"passes={len(d['passes_completed'])}/{d['passes_total']} "
-                if d.get("passes_total")
-                else ""
-            )
-            return [
-                f"REASON   ended_by={d['ended_by']} {passes}turns={d['turns']} calls={d['calls']} "
-                f"recorded={d['recorded']} rejected={d['rejected']} "
-                f"tokens={d['input_tokens']}/{d['output_tokens']}"
-            ]
-        if kind == "finding.merged":
-            return [
-                f"MERGE    {d['record_id']} repeats {d['into_record_id']}, dropped  "
-                f"({d['file']}:{d['lines']} {d['category']})"
-            ]
+        if kind == "review.contested":
+            names = ", ".join(f"{f['function']}:{f['lines']}" for f in d["functions"]) or "none"
+            return [f"REVIEW   look again at {len(d['functions'])} functions: {names}"]
+        if kind in ("finding.recorded", "finding.merged"):
+            where = f"{d['file']}:{d['line_start']}-{d['line_end']} {d.get('function') or '-'}"
+            if kind == "finding.merged":
+                return [f"MERGE    {d['record_id']} into {d['into_record_id']}  ({where})"]
+            return [f"  + {d['record_id']} {d['severity']} {d['category']} {where}  {d['title']}"]
         if kind == "finding.verified":
-            source = f"{d['record_id']} -> " if d.get("record_id") else ""
             where = f"{d['file']}:{d['lines']} {d.get('function') or '-'}"
             if d["status"] == "ungrounded":
-                return [f"VERIFY   {source}ungrounded: {d['reason']}  ({where})"]
+                return [f"VERIFY   ungrounded: {d['reason']}  ({where})"]
             warnings = f", warnings {d['fix_warnings']}" if d["fix_warnings"] else ""
             return [
-                f"VERIFY   {source}{d['finding_id']} anchored, fix: {d['fix_check']}"
-                f"{warnings}  ({where})"
+                f"VERIFY   {d['finding_id']} anchored, fix: {d['fix_check']}{warnings}  ({where})"
             ]
         if kind == "scan.finished":
             total = d.get("duration_seconds")

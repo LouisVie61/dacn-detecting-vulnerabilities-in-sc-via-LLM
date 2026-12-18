@@ -20,7 +20,7 @@ class QuotaLimits:
 
 @dataclass(frozen=True, slots=True)
 class QuotaUsage:
-    """Real LLM calls (cache hits excluded) on the current quota day of one model."""
+    """Requests sent to the provider (resends in, cache hits out) on one model's quota day."""
 
     calls: int = 0
     input_tokens: int = 0
@@ -34,7 +34,9 @@ class QuotaBudgetPort(Protocol):
 
     def today(self, model: str) -> QuotaUsage: ...
 
-    def record(self, model: str, input_tokens: int, output_tokens: int) -> None: ...
+    def record(self, model: str, input_tokens: int, output_tokens: int, requests: int = 1) -> None:
+        """`requests` counts every one sent to the provider, failed ones included."""
+        ...
 
     def mark_exhausted(self, model: str) -> None:
         """The provider refused for the day; no more calls until the next quota day."""

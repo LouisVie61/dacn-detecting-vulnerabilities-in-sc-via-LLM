@@ -3,19 +3,22 @@
 from collections.abc import Sequence
 from typing import Protocol
 
-from vulnbench.application.dto.benchmark import (
+from vulnbench.application.dto.benchmark_run import (
     BenchmarkRunRequest,
     BenchmarkRunSummary,
-    BuildDatasetReport,
-    BuildDatasetRequest,
-    CurveReport,
-    CurveRequest,
-    DeriveDatasetReport,
-    DeriveDatasetRequest,
-    GradeSheetReport,
-    GradeSheetRequest,
     MergeRunsReport,
     MergeRunsRequest,
+)
+from vulnbench.application.dto.dataset import (
+    BuildDatasetReport,
+    BuildDatasetRequest,
+    DeriveDatasetReport,
+    DeriveDatasetRequest,
+)
+from vulnbench.application.dto.grading import GradeSheetReport, GradeSheetRequest
+from vulnbench.application.dto.scoring import (
+    CurveReport,
+    CurveRequest,
     MetricsReport,
     MetricsRequest,
     ScoreReport,

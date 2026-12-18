@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime
 
-from vulnbench.application.dto.benchmark import (
+from vulnbench.application.dto.dataset import (
     BenchmarkManifest,
     DeriveDatasetReport,
     DeriveDatasetRequest,
@@ -23,7 +23,7 @@ from vulnbench.application.dto.benchmark import (
     ManifestSample,
 )
 from vulnbench.application.ports.outbound.manifest_store_port import ManifestStorePort
-from vulnbench.application.usecases.build_dataset import BuildDataset
+from vulnbench.application.usecases.dataset.build_dataset import BuildDataset
 from vulnbench.domain.entities.benchmark_sample import BenchmarkSample
 from vulnbench.domain.value_objects.ground_truth_label import GroundTruthLabel
 from vulnscan.application.ports.outbound.analysis.compiler_port import CompilerPort

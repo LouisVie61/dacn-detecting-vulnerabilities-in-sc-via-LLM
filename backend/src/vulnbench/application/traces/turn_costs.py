@@ -1,7 +1,9 @@
 """Cost and findings per turn, from the run log.
 
 Cost is logical: a turn answered from the LLM cache counts its tokens too, so a resumed run and
-a fresh one cost the same. Quota spending is tracked separately by the checkpoints.
+a fresh one cost the same, and a request the adapter resent after a 429 or 503 counts once, so
+configs compare on what their design asks for, not on how busy the provider was. Requests
+actually sent are tracked by the quota budget.
 """
 
 from collections.abc import Mapping, Sequence
@@ -16,7 +18,7 @@ FindingKey = tuple[str, int, int, str]
 
 @dataclass(slots=True)
 class TurnCost:
-    calls: int = 0  # includes failed attempts
+    calls: int = 0  # pipeline calls, failed ones included; adapter resends are not
     input_tokens: int = 0
     output_tokens: int = 0
     merged_away: int = 0  # findings recorded in this turn that the merger dropped

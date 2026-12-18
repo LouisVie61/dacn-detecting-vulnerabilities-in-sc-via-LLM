@@ -12,7 +12,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 
-from vulnbench.application.dto.benchmark import (
+from vulnbench.application.dto.dataset import (
     BenchmarkManifest,
     BuildDatasetReport,
     BuildDatasetRequest,

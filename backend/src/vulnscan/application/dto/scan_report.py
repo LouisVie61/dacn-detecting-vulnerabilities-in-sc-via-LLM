@@ -9,7 +9,8 @@ from vulnscan.domain.entities.finding import Finding
 from vulnscan.domain.entities.scan_run import ScanRun
 from vulnscan.domain.value_objects.assessment.severity import Severity
 
-REPORT_SCHEMA_VERSION = "2"  # 2: adds fix.warnings, fix.check = not_fixed, sources
+# 2: adds fix.warnings, fix.check = not_fixed, sources. 3: adds notes.
+REPORT_SCHEMA_VERSION = "3"
 
 
 def _finding(f: Finding, debug: bool) -> dict[str, Any]:
@@ -35,11 +36,12 @@ def _finding(f: Finding, debug: bool) -> dict[str, Any]:
 
 
 def to_report_dict(run: ScanRun, debug: bool = False) -> dict[str, Any]:
+    main = run.main_findings
     counts = {s.value: 0 for s in Severity}
-    for f in run.findings:
+    for f in main:
         counts[f.severity.value] += 1
     categories: dict[str, int] = {}
-    for f in run.findings:
+    for f in main:
         categories[f.category.value] = categories.get(f.category.value, 0) + 1
     compilation = run.compilation
     return {
@@ -71,8 +73,9 @@ def to_report_dict(run: ScanRun, debug: bool = False) -> dict[str, Any]:
             }
             for r in run.steps.values()
         ],
-        "summary": {"total": len(run.findings), "by_severity": counts, "by_category": categories},
-        "findings": [_finding(f, debug) for f in run.findings],
+        "summary": {"total": len(main), "by_severity": counts, "by_category": categories},
+        "findings": [_finding(f, debug) for f in main],
+        "notes": [_finding(f, debug) for f in run.findings if f.note],
         "ungrounded": [
             {"reason": u.reason, "finding": _finding(u.finding, debug)} for u in run.ungrounded
         ],

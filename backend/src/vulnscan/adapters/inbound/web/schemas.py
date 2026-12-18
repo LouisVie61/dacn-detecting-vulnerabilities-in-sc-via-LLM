@@ -89,6 +89,7 @@ class ScanReport(BaseModel):
     steps: list[Step]
     summary: Summary
     findings: list[Finding]
+    notes: list[Finding]  # good practice and owner risk, not counted in `summary`
     ungrounded: list[Ungrounded]
     sources: list[Source]
 

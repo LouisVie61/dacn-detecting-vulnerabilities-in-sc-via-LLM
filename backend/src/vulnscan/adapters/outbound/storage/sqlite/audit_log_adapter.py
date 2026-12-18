@@ -94,12 +94,3 @@ class SqliteAuditLog:
                 return AuditCheck(False, len(rows), f"Row {row['id']}: content was modified")
             prev = row["row_hash"]
         return AuditCheck(True, len(rows))
-
-    def recent(self, limit: int = 50) -> list[dict[str, object]]:
-        with connect(self._path) as conn:
-            rows = conn.execute(
-                "SELECT id, at, actor, action, target, outcome, details FROM audit_events "
-                "ORDER BY id DESC LIMIT ?",
-                (limit,),
-            ).fetchall()
-        return [dict(r) for r in rows]

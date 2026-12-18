@@ -9,7 +9,7 @@ result.
 from collections import defaultdict
 from dataclasses import dataclass
 
-from vulnbench.application.dto.benchmark import (
+from vulnbench.application.dto.scoring import (
     FindingRow,
     GradingItem,
     RecallRow,
@@ -21,11 +21,13 @@ from vulnbench.application.ports.outbound.benchmark_checkpoint_port import (
     SampleState,
 )
 from vulnbench.application.ports.outbound.manifest_store_port import ManifestStorePort
+from vulnbench.application.usecases.scoring.scored_findings import scored_findings
 from vulnbench.domain.entities.benchmark_sample import BenchmarkSample
 from vulnbench.domain.services.label_matching import FindingRef, match_findings
 from vulnbench.domain.value_objects.dataset_layer import DatasetSplit
 from vulnscan.application.ports.outbound.storage.scan_repository_port import ScanRepositoryPort
 from vulnscan.domain.services.finding_merger import merge_findings
+from vulnscan.domain.services.grounding_rules import names_function
 
 
 class UnknownBenchmarkRun(KeyError):
@@ -50,6 +52,7 @@ class _RecallAcc:
     labels: int = 0
     strict: int = 0
     any: int = 0
+    one_to_one: int = 0
 
 
 @dataclass
@@ -61,6 +64,7 @@ class _FindingAcc:
     to_grade: int = 0
     merged_findings: int = 0
     ungrounded: int = 0
+    without_function: int = 0
     llm_calls: int = 0
     input_tokens: int = 0
     output_tokens: int = 0
@@ -103,9 +107,10 @@ class ScoreBenchmark:
             if run is None:
                 continue
             done += 1
+            findings = scored_findings(run, request.without_notes)
             refs = [
                 FindingRef(f.id, f.span.file, f.span.line_start, f.span.line_end, f.category)
-                for f in run.findings
+                for f in findings
             ]
             result = match_findings(sample.labels, refs, request.tolerance)
             for index, label in enumerate(sample.labels):
@@ -113,6 +118,7 @@ class ScoreBenchmark:
                 acc.labels += 1
                 acc.strict += index in result.labels_detected_strict
                 acc.any += index in result.labels_detected_any
+                acc.one_to_one += index in result.labels_one_to_one
             row = found[(sample.layer.value, sample.variant.value)]
             row.samples += 1
             row.findings += len(refs)
@@ -120,7 +126,8 @@ class ScoreBenchmark:
             row.on_label_strict += len(result.findings_on_label_strict)
             row.to_grade += len(result.unmatched_findings)
             row.ungrounded += len(run.ungrounded)
-            row.merged_findings += len(merge_findings(run.findings)[0])
+            row.without_function += sum(not names_function(f) for f in findings)
+            row.merged_findings += len(merge_findings(findings)[0])
             row.llm_calls += cp.llm_calls
             row.input_tokens += cp.input_tokens
             row.output_tokens += cp.output_tokens
@@ -147,7 +154,7 @@ class ScoreBenchmark:
                     explanation=f.explanation,
                     excerpt=_excerpt(sample, f.span.file, f.span.line_start, f.span.line_end),
                 )
-                for f in run.findings
+                for f in findings
                 if f.id in unmatched
             )
 
@@ -161,7 +168,7 @@ class ScoreBenchmark:
             samples_total=len(samples),
             samples_done=done,
             recall=tuple(
-                RecallRow(layer, variant, category, acc.labels, acc.strict, acc.any)
+                RecallRow(layer, variant, category, acc.labels, acc.strict, acc.any, acc.one_to_one)
                 for (layer, variant, category), acc in sorted(recall.items())
             ),
             findings=tuple(
@@ -182,6 +189,7 @@ class ScoreBenchmark:
                     acc.decoy_hits_strict,
                     acc.decoy_hits_any,
                     acc.merged_findings,
+                    acc.without_function,
                 )
                 for (layer, variant), acc in sorted(found.items())
             ),

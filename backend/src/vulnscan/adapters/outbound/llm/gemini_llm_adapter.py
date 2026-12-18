@@ -228,7 +228,7 @@ class GeminiLlmAdapter:
                 )
             except httpx.TimeoutException as exc:
                 message = f"Gemini timed out after {self._timeout:.0f} s"
-                raise LlmCallFailed(message, tuple(retried)) from exc
+                raise LlmCallFailed(message, (*retried, message)) from exc
             except errors.APIError as exc:
                 last_error = self._redact(f"{exc.code} {exc.message or ''}".strip())
                 hinted: float | None = None
@@ -254,13 +254,23 @@ class GeminiLlmAdapter:
                     retried.append(last_error[:200])
                     self._sleep(delay)
                     continue
-                raise LlmCallFailed(f"Gemini error: {last_error}", tuple(retried)) from exc
-            return self._answer(response, tuple(retried))
+                raise LlmCallFailed(
+                    f"Gemini error: {last_error}", (*retried, last_error[:200])
+                ) from exc
+            return self._answer(response, tuple(retried), request.require_tool)
         raise LlmCallFailed(
             f"Gemini error after {self._max_attempts} attempts: {last_error}", tuple(retried)
         )
 
-    def _answer(self, response: Any, retried: tuple[str, ...]) -> LlmResponse:
+    def _answer(self, response: Any, retried: tuple[str, ...], require_tool: bool) -> LlmResponse:
+        meta = response.usage_metadata
+        # "Thinking" tokens are billed like output tokens, so add them.
+        thoughts = (meta.thoughts_token_count or 0) if meta else 0
+        usage = LlmUsage(
+            input_tokens=(meta.prompt_token_count or 0) if meta else 0,
+            output_tokens=(meta.candidates_token_count or 0) + thoughts if meta else 0,
+            thought_tokens=thoughts,
+        )
         calls = _tool_calls(response)
         state: str | None = None
         if calls:
@@ -273,22 +283,16 @@ class GeminiLlmAdapter:
             state = _first_candidate(response).content.model_dump_json(exclude_none=True)
         else:
             text = response.text or ""
-            if not text.strip():
+            if require_tool or not text.strip():
                 reason = _finish_reason(response)
                 detail = f"finish_reason={reason}" if reason else "no candidates"
-                raise LlmEmptyResponse(f"Gemini returned no text ({detail})", retried)
-        usage = response.usage_metadata
-        # "Thinking" tokens are billed like output tokens, so add them.
-        thoughts = (usage.thoughts_token_count or 0) if usage else 0
-        output = (usage.candidates_token_count or 0) + thoughts if usage else 0
+                missing = "tool call" if require_tool else "text"
+                message = f"Gemini returned no {missing} ({detail})"
+                raise LlmEmptyResponse(message, (*retried, message), usage)
         return LlmResponse(
             text=text,
             model=self._model,
-            usage=LlmUsage(
-                input_tokens=(usage.prompt_token_count or 0) if usage else 0,
-                output_tokens=output,
-                thought_tokens=thoughts,
-            ),
+            usage=usage,
             tool_calls=calls,
             provider_state=state,
             finish_reason=_finish_reason(response),

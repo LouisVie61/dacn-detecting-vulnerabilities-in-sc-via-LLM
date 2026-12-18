@@ -1,1 +1,1 @@
-"""Experiment configurations: C0, C1 and variants."""
+"""Experiment configurations: C0, C2a-v2 and variants."""

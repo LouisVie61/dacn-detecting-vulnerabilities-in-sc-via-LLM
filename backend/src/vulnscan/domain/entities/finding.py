@@ -25,11 +25,13 @@ class Finding:
     fix_diff: str | None = None
     fix_check: FixCheck = FixCheck.NONE
     fix_warnings: tuple[str, ...] = ()
+    note: bool = False  # kept out of the main list (configurations that separate notes)
 
 
 @dataclass(frozen=True, slots=True)
 class UngroundedFinding:
-    """Finding not anchored to real code; goes to the appendix, its ratio measures hallucination."""
+    """Finding not anchored to real code; goes to the appendix. Its ratio is a lower
+    bound of hallucination: real code can still be described wrongly."""
 
     finding: Finding
     reason: str

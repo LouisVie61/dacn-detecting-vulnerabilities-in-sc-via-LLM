@@ -34,7 +34,7 @@ class SqliteScanRepository:
 
     def save(self, run: ScanRun) -> None:
         summary: dict[str, int] = {}
-        for f in run.findings:
+        for f in run.main_findings:
             summary[f.severity.value] = summary.get(f.severity.value, 0) + 1
         with connect(self._path) as conn:
             conn.execute(

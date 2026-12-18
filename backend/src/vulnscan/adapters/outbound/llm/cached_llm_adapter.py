@@ -3,7 +3,7 @@
 Serves identical reruns of experiments and saves free tier quota. The key is the sha256 of
 model, messages, schema, temperature, tools and the model settings outside the request
 (`variant`, such as the thinking level). One JSON file per entry in the cache directory.
-Tool fields and the variant enter the key only when set, so keys of plain requests (C1) never
+Tool fields and the variant enter the key only when set, so keys of plain requests never
 change.
 """
 
@@ -61,14 +61,11 @@ class CachedLlmAdapter:
         self._variant = variant
         self._dir = cache_dir
         self._dir.mkdir(parents=True, exist_ok=True)
-        self.hits = 0
-        self.misses = 0
 
     def complete(self, request: LlmRequest) -> LlmResponse:
         path = self._dir / f"{request_key(self._model, request, self._variant)}.json"
         if path.exists() and not request.bypass_cache:
             data = json.loads(path.read_text(encoding="utf-8"))
-            self.hits += 1
             return LlmResponse(
                 text=data["text"],
                 model=data["model"],
@@ -80,7 +77,6 @@ class CachedLlmAdapter:
                 provider_state=data.get("provider_state"),
                 finish_reason=data.get("finish_reason"),
             )
-        self.misses += 1
         response = self._inner.complete(request)
         if not response.text.strip() and not response.tool_calls:
             return response  # an empty answer must never poison the cache
