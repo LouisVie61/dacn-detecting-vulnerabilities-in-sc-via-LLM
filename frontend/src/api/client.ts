@@ -45,18 +45,14 @@ export interface UploadFile {
   blob: Blob;
 }
 
-export async function createScan(input: {
-  files: UploadFile[];
-  main: string;
-  config: "C0" | "C1";
-}): Promise<ScanCreated> {
+/** The server picks how to scan (currently C2a). */
+export async function createScan(input: { files: UploadFile[]; main: string }): Promise<ScanCreated> {
   const form = new FormData();
   for (const f of input.files) {
     form.append("files", f.blob, f.path.split("/").pop() ?? f.path);
     form.append("paths", f.path);
   }
   form.append("main", input.main);
-  form.append("config", input.config);
   const response = await fetch("/api/scans", { method: "POST", body: form });
   if (!response.ok) throw await errorFrom(response);
   return (await response.json()) as ScanCreated;

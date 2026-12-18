@@ -79,10 +79,11 @@ export interface components {
             main?: string | null;
             /**
              * Config
-             * @default C1
+             * @description How to scan. The web UI sends none and gets C2a
+             * @default C2a
              * @enum {string}
              */
-            config: "C0" | "C1";
+            config: "C0" | "C1" | "C2a";
         };
         /** Compilation */
         Compilation: {

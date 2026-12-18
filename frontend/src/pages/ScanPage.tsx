@@ -36,7 +36,7 @@ export function ScanPage({ draft, setDraft }: { draft: Draft; setDraft: (d: Draf
         files = draft.files.map((f) => ({ path: f.path, blob: f.file }));
         main = draft.main ?? "";
       }
-      const created = await createScan({ files, main, config: "C1" });
+      const created = await createScan({ files, main });
       submittedHere.current.add(created.id);
       navigate(`/scan/${created.id}`);
     } catch (e) {

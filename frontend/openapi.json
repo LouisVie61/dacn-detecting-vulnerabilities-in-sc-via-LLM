@@ -246,10 +246,12 @@
             "type": "string",
             "enum": [
               "C0",
-              "C1"
+              "C1",
+              "C2a"
             ],
             "title": "Config",
-            "default": "C1"
+            "description": "How to scan. The web UI sends none and gets C2a",
+            "default": "C2a"
           }
         },
         "type": "object",
