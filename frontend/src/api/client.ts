@@ -21,7 +21,7 @@ export class ApiError extends Error {
 }
 
 async function errorFrom(response: Response): Promise<ApiError> {
-  let message = `Error${response.status}`;
+  let message = `Error ${response.status}`;
   try {
     const body = (await response.json()) as { detail?: unknown };
     if (typeof body.detail === "string") message = body.detail;
