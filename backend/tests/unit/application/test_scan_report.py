@@ -10,7 +10,7 @@ from vulnscan.domain.value_objects.location.source_span import SourceSpan
 
 
 def _run() -> ScanRun:
-    run = ScanRun("s1", "C1", "h", "A.sol", datetime(2026, 11, 15, tzinfo=UTC))
+    run = ScanRun("s1", "C2a-v2", "h", "A.sol", datetime(2026, 11, 15, tzinfo=UTC))
     run.findings = [
         Finding(
             title="t",

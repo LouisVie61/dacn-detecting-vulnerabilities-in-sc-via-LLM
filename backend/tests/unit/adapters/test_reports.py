@@ -27,7 +27,7 @@ def _report(title: str = "Sample finding", check: str = "compiled") -> dict[str,
         "schema_version": "2",
         "scan": {
             "id": "s1",
-            "config": "C1",
+            "config": "C2a-v2",
             "status": "done",
             "main_file": "A.sol",
             "input_sha256": "ab" * 32,
@@ -77,3 +77,12 @@ def test_html_escapes_content_and_loads_nothing_external() -> None:
 def test_html_marks_not_fixed() -> None:
     html = HtmlReportRenderer().render(_report(check="not_fixed"))
     assert "does not resolve it" in html
+
+
+def test_notes_are_listed_in_the_appendix_only_when_there_are_some() -> None:
+    report = _report()
+    note = report["findings"][0] | {"id": "F-02", "title": "Owner risk", "severity": "low"}
+    for renderer in (MarkdownReportRenderer(), HtmlReportRenderer()):
+        assert "Notes: good practice" not in renderer.render(report)
+        text = renderer.render(report | {"notes": [note]})
+        assert text.index("Appendix") < text.index("Notes: good practice") < text.index("F-02")

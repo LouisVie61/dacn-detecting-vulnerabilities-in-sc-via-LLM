@@ -4,7 +4,6 @@ import pytest
 
 from vulnscan.adapters.outbound.compilation.solc_version_resolver import (
     SolcVersionResolver,
-    best_version,
     candidate_versions,
     pragma_constraint,
     satisfies,
@@ -28,7 +27,7 @@ RELEASES = ["0.4.26", "0.6.12", "0.7.6", "0.8.0", "0.8.19", "0.8.20", "0.8.30"]
     ],
 )
 def test_lowest_matching_release(constraint: str, expected: str | None) -> None:
-    assert best_version(constraint, RELEASES) == expected
+    assert candidate_versions(constraint, RELEASES)[:1] == ([expected] if expected else [])
 
 
 def test_caret_on_zero_minor_is_patch_only() -> None:

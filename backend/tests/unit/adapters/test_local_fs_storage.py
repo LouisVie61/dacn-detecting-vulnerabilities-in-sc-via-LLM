@@ -29,7 +29,7 @@ def test_run_log_starts_with_environment_and_appends(tmp_path: Path) -> None:
     log = LocalFsRunLog(
         tmp_path, {"python": "3.12.3"}, clock=lambda: datetime(2026, 11, 15, tzinfo=UTC)
     )
-    log.record("abc123", "scan.started", {"config": "C1"})
+    log.record("abc123", "scan.started", {"config": "C2a-v2"})
     log.record("abc123", "llm.call", {"response": "{}", "cached": False})
     lines = [json.loads(x) for x in (tmp_path / "abc123.jsonl").read_text("utf-8").splitlines()]
     assert [x["kind"] for x in lines] == ["environment", "scan.started", "llm.call"]

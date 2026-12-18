@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
@@ -10,32 +11,32 @@ from fakes.benchmark_fakes import (
     MemoryManifestStore,
     make_sample,
 )
-from vulnbench.application.dto.benchmark import (
+from fakes.in_memory_storage import (
+    InMemoryScanRepository,
+)
+from vulnbench.application.dto.benchmark_run import BenchmarkRunRequest
+from vulnbench.application.dto.dataset import (
     BenchmarkManifest,
-    BenchmarkRunRequest,
     BuildDatasetRequest,
     ManifestSample,
-    ScoreRequest,
     SourceRevision,
 )
+from vulnbench.application.dto.scoring import ScoreRequest
 from vulnbench.application.experiments.dataset_plan import DatasetPlan, LayerPlan
 from vulnbench.application.ports.outbound.benchmark_checkpoint_port import SampleState
 from vulnbench.application.ports.outbound.quota_budget_port import QuotaLimits
-from vulnbench.application.usecases.build_dataset import BuildDataset
-from vulnbench.application.usecases.run_benchmark import (
+from vulnbench.application.usecases.dataset.build_dataset import BuildDataset
+from vulnbench.application.usecases.running.run_benchmark import (
     BenchmarkRunMismatch,
     RunBenchmark,
 )
-from vulnbench.application.usecases.score_benchmark import ScoreBenchmark
+from vulnbench.application.usecases.scoring.score_benchmark import ScoreBenchmark
 from vulnbench.domain.entities.benchmark_sample import BenchmarkSample
 from vulnbench.domain.value_objects.dataset_layer import (
     CutoffSide,
     DatasetLayer,
     DatasetSplit,
     SampleVariant,
-)
-from vulnscan.adapters.outbound.storage.in_memory.scan_repository_adapter import (
-    InMemoryScanRepository,
 )
 from vulnscan.application.dto.scan_request import ScanRequest
 from vulnscan.application.experiments.configurations import ScanConfig
@@ -158,7 +159,7 @@ def _request(**kw: object) -> BenchmarkRunRequest:
     args: dict[str, object] = {
         "manifest": "m1",
         "run_name": "r1",
-        "config": ScanConfig.C1,
+        "config": ScanConfig.C2A_V2,
         "split": DatasetSplit.DEV,
     }
     args.update(kw)
@@ -186,9 +187,9 @@ def test_provider_daily_refusal_stops_the_batch_and_is_not_scored_as_empty() -> 
 
 
 def test_budget_check_refuses_before_a_sample_that_could_exceed_the_day() -> None:
-    # rpd 3, each C1 sample may need 2 calls: after one sample (1 call) 1+2 = 3 fits, after two
-    # samples 2+2 > 3, so the third never starts.
-    use_case, scan, _, _, _ = _setup([_ok(), _ok(), _ok()], rpd=3)
+    # rpd 5, each C2a-v2 sample may need 4 calls: after one sample (1 call) 1+4 = 5 fits, after
+    # two samples 2+4 > 5, so the third never starts.
+    use_case, scan, _, _, _ = _setup([_ok(), _ok(), _ok()], rpd=5)
     summary = use_case.execute(_request())
     assert len(scan.calls) == 2 and summary.quota_stopped == 1
 
@@ -231,6 +232,18 @@ def test_score_counts_strict_and_location_only_hits_and_lists_the_rest() -> None
     assert (findings.findings, findings.on_label, findings.to_grade) == (3, 1, 2)
     assert {g.finding_id for g in report.grading} == {"F-02", "F-03"}
     assert "3 |" in report.grading[0].excerpt
+
+
+def test_score_without_notes_leaves_out_good_practice() -> None:
+    note = replace(_finding(3, fid="F-02"), severity=Severity.INFO)
+    use_case, scan, checkpoints, store, _ = _setup([_ok([_finding(2), note])], n=1)
+    use_case.execute(_request())
+    score = ScoreBenchmark(manifests=store, checkpoints=checkpoints, scans=scan.repo)
+    counts = [
+        score.execute(ScoreRequest("r1", 0, without_notes=flag)).findings[0].findings
+        for flag in (False, True)
+    ]
+    assert counts == [2, 1]
 
 
 class _Source:
@@ -327,8 +340,8 @@ def test_score_counts_findings_on_the_decoys_of_fixed_twins() -> None:
 
 
 def test_metrics_use_grades_for_findings_on_no_label() -> None:
-    from vulnbench.application.dto.benchmark import MetricsRequest
-    from vulnbench.application.usecases.compute_metrics import ComputeMetrics
+    from vulnbench.application.dto.scoring import MetricsRequest
+    from vulnbench.application.usecases.scoring.compute_metrics import ComputeMetrics
 
     hit = _finding(2, fid="F-01")
     stray = _finding(30, V.OTHER, fid="F-02")

@@ -11,12 +11,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from fakes import FakeCompiler, FakeStaticAnalyzer
+from fakes.scripted_llm import Reply, ScriptedLlm, sheet_reply
+from vulnscan.adapters.inbound.web.job_runner import MAX_PENDING
 from vulnscan.adapters.outbound.llm.cached_llm_adapter import CachedLlmAdapter
-from vulnscan.adapters.outbound.llm.scripted_llm_adapter import Reply, ScriptedLlmAdapter
-from vulnscan.application.ports.outbound.reasoning.llm_port import ToolCall
+from vulnscan.application.dto.scan_request import ScanRequest
+from vulnscan.application.experiments.configurations import ScanConfig
 from vulnscan.bootstrap.container import build_app
 from vulnscan.bootstrap.settings import Settings
 from vulnscan.bootstrap.web_entry import build_web_app
+from vulnscan.domain.value_objects.source.code_bundle import SourceFile
 
 CODE = "pragma solidity ^0.8.19;\ncontract A {\n  function f() external {}\n}\n"
 FINDING: dict[str, object] = {
@@ -34,27 +37,7 @@ FINDING: dict[str, object] = {
 }
 
 
-def _closing(call_id: str) -> ToolCall:
-    checked = [
-        {
-            "subject": "f",
-            "lines": [3],
-            "verdict": "no_issue",
-            "reason": "checked",
-        }
-    ]
-    return ToolCall(call_id, "finish_pass", {"checked": checked})
-
-
-# The default configuration (C2a) answers through tool calls, one turn per review pass.
-TURNS: tuple[Reply, ...] = (
-    (
-        ToolCall("1", "report_findings", {"findings": [FINDING]}),
-        _closing("2"),
-    ),
-    (_closing("3"),),
-    (_closing("4"),),
-)
+REPLIES: tuple[Reply, ...] = (sheet_reply(FINDING),)
 
 
 class InlineExecutor(Executor):
@@ -80,7 +63,21 @@ class HeldExecutor(Executor):
         return Future()
 
 
-def _client(tmp_path: Path, replies: list[Reply], executor: Executor) -> TestClient:
+def test_history_counts_the_same_findings_as_the_report(tmp_path: Path) -> None:
+    note = FINDING | {"severity": "low", "category": "access_control"}
+    sheet = {"functions": [], "contract_level": [FINDING, note]}
+    with _client(tmp_path, [json.dumps(sheet)], InlineExecutor(), scan=ScanConfig.C2A_V2) as c:
+        (item,) = c.get("/api/scans").json()["items"]
+        report = c.get(f"/api/scans/{item['id']}").json()
+    assert len(report["notes"]) == 1
+    assert item["by_severity"] == report["summary"]["by_severity"]
+    assert item["by_severity"]["low"] == 0
+
+
+def _client(
+    tmp_path: Path, replies: list[Reply], executor: Executor, scan: ScanConfig | None = None
+) -> TestClient:
+    """`scan`: a scan of this configuration is already stored, as the CLI would leave it."""
     settings = Settings(
         google_api_key=None,
         gemini_model="scripted",
@@ -92,15 +89,19 @@ def _client(tmp_path: Path, replies: list[Reply], executor: Executor) -> TestCli
         settings,
         compiler=FakeCompiler(),
         static_analyzer=FakeStaticAnalyzer(),
-        llm=ScriptedLlmAdapter(replies),
+        llm=ScriptedLlm(replies),
     )
+    if scan is not None:
+        container.scan_contract.execute(
+            ScanRequest((SourceFile("A.sol", CODE),), "A.sol", config=scan)
+        )
     app, _ = build_web_app(settings, container, executor)
     return TestClient(app)
 
 
 @pytest.fixture
 def client(tmp_path: Path) -> Iterator[TestClient]:
-    with _client(tmp_path, list(TURNS), InlineExecutor()) as c:
+    with _client(tmp_path, list(REPLIES), InlineExecutor()) as c:
         yield c
 
 
@@ -124,7 +125,7 @@ def test_paste_flow_matches_the_ui(client: TestClient) -> None:
 
     report = client.get(f"/api/scans/{scan_id}").json()
     assert report["scan"]["status"] == "done"
-    assert report["scan"]["config"] == "C2a"  # the UI sends no config
+    assert report["scan"]["config"] == "C2a-v2"  # the UI sends no config
     assert [s["status"] for s in report["steps"]] == ["done", "skipped", "done", "done", "done"]
     assert report["summary"]["by_severity"]["high"] == 1
     finding = report["findings"][0]
@@ -182,7 +183,7 @@ def test_unknown_scan_and_bad_format(client: TestClient) -> None:
 
 def test_scan_is_visible_while_queued_and_export_waits(tmp_path: Path) -> None:
     executor = HeldExecutor()
-    with _client(tmp_path, list(TURNS), executor) as client:
+    with _client(tmp_path, list(REPLIES), executor) as client:
         scan_id = _upload(client, {"A.sol": CODE}).json()["id"]
         report = client.get(f"/api/scans/{scan_id}").json()
         assert report["scan"]["status"] == "running"
@@ -199,11 +200,11 @@ def test_llm_failure_ends_as_failed_scan(tmp_path: Path) -> None:
         scan_id = _upload(client, {"A.sol": CODE}).json()["id"]
         report = client.get(f"/api/scans/{scan_id}").json()
         assert report["scan"]["status"] == "failed"
-        assert "instead of calling a tool" in report["scan"]["failure_reason"]
+        assert "no JSON matching the schema" in report["scan"]["failure_reason"]
 
 
 def test_web_scans_never_answer_from_the_cache(tmp_path: Path) -> None:
-    inner = ScriptedLlmAdapter([*TURNS, *TURNS])
+    inner = ScriptedLlm([*REPLIES, *REPLIES])
     settings = Settings(
         google_api_key=None,
         gemini_model="scripted",
@@ -222,15 +223,14 @@ def test_web_scans_never_answer_from_the_cache(tmp_path: Path) -> None:
         for _ in range(2):  # the same code twice
             scan_id = _upload(client, {"A.sol": CODE}).json()["id"]
             assert client.get(f"/api/scans/{scan_id}").json()["scan"]["status"] == "done"
-    assert len(inner.requests) == 2 * len(TURNS)
+    assert len(inner.requests) == 2 * len(REPLIES)
 
 
-def test_c1_can_still_be_asked_for(tmp_path: Path) -> None:
-    reply = json.dumps({"findings": [FINDING]})
-    with _client(tmp_path, [reply], InlineExecutor()) as client:
-        scan_id = _upload(client, {"A.sol": CODE}, config="C1").json()["id"]
+def test_c0_can_be_asked_for(tmp_path: Path) -> None:
+    with _client(tmp_path, [], InlineExecutor()) as client:
+        scan_id = _upload(client, {"A.sol": CODE}, config="C0").json()["id"]
         report = client.get(f"/api/scans/{scan_id}").json()
-        assert (report["scan"]["config"], report["summary"]["total"]) == ("C1", 1)
+        assert (report["scan"]["config"], report["summary"]["total"]) == ("C0", 0)
 
 
 def test_openapi_exposes_the_report_schema(client: TestClient) -> None:
@@ -258,3 +258,28 @@ def test_serves_the_built_frontend_with_spa_fallback(tmp_path: Path) -> None:
     assert client.get("/assets/app.js").text == "console.log(1)"
     assert client.get("/api/khong-co").status_code == 404
     assert "must not leak" not in client.get("/../secret.txt").text
+
+
+def test_a_full_queue_refuses_new_scans_without_storing_them(tmp_path: Path) -> None:
+    with _client(tmp_path, [], HeldExecutor()) as c:
+        codes = [_upload(c, {"A.sol": CODE}).status_code for _ in range(MAX_PENDING + 1)]
+        assert codes == [202] * MAX_PENDING + [429]
+        assert c.get("/api/scans").json()["total"] == MAX_PENDING
+
+
+class ClosedExecutor(Executor):
+    """Refuses work, as a pool does while the server shuts down."""
+
+    def submit(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Future[Any]:
+        raise RuntimeError("cannot schedule new futures after shutdown")
+
+
+def test_a_scan_that_cannot_be_queued_is_marked_failed(tmp_path: Path) -> None:
+    with _client(tmp_path, [], ClosedExecutor()) as c:
+        for _ in range(MAX_PENDING + 1):  # the slot is given back every time
+            with pytest.raises(RuntimeError):
+                _upload(c, {"A.sol": CODE})
+        history = c.get("/api/scans", params={"page_size": 100}).json()
+        assert history["total"] == MAX_PENDING + 1
+        assert {item["status"] for item in history["items"]} == {"failed"}
+        assert history["items"][0]["failure_reason"] == "The scan could not be queued"

@@ -1,15 +1,16 @@
-"""E2E via bootstrap: C1 on SimpleVault.sol with a scripted LLM, no network or solc needed."""
+"""E2E via bootstrap: C2a-v2 on SimpleVault.sol with a scripted LLM, no network or solc needed."""
 
 import json
 from pathlib import Path
 
 from fakes import FakeCompiler, FakeStaticAnalyzer
+from fakes.in_memory_container import build_in_memory
+from fakes.scripted_llm import ScriptedLlm, sheet_reply
 from vulnscan.adapters.outbound.llm.cached_llm_adapter import CachedLlmAdapter
-from vulnscan.adapters.outbound.llm.scripted_llm_adapter import ScriptedLlmAdapter
 from vulnscan.adapters.outbound.storage.sqlite.scan_codec import finding_to_dict
 from vulnscan.application.dto.scan_request import ScanRequest
 from vulnscan.application.experiments.configurations import ScanConfig
-from vulnscan.bootstrap.container import AppContainer, build_app, build_in_memory
+from vulnscan.bootstrap.container import AppContainer, build_app
 from vulnscan.bootstrap.settings import Settings
 from vulnscan.domain.entities.scan_run import ScanStatus
 from vulnscan.domain.value_objects.fix.fix_edit import FixCheck
@@ -30,90 +31,87 @@ def _finding(**overrides: object) -> dict[str, object]:
     return base | overrides
 
 
-REPLY = json.dumps(
-    {
-        "findings": [
-            _finding(
-                title="Anyone can change the owner",
-                severity="high",
-                category="access_control",
-                function="setOwner",
-                line_start=26,
-                line_end=27,
-                fix_edits=[
-                    {
-                        "line_start": 26,
-                        "line_end": 26,
-                        "replacement": "    function setOwner(address newOwner) external {\n"
-                        '        require(msg.sender == owner, "not owner");',
-                    }
-                ],
-            ),
-            _finding(
-                title="Reentrancy on withdrawal",
-                severity="high",
-                category="reentrancy",
-                function="withdrawAll",
-                line_start=21,
-                line_end=23,
-                fix_edits=[
-                    {
-                        "line_start": 20,
-                        "line_end": 20,
-                        "replacement": '        require(amount > 0, "nothing to withdraw");\n'
-                        "        balances[msg.sender] = 0;",
-                    },
-                    {"line_start": 23, "line_end": 23, "replacement": ""},
-                ],
-            ),
-            _finding(
-                title="tx.origin authentication",
-                severity="medium",
-                category="tx_origin",
-                function="emergencyWithdraw",
-                line_start=31,
-                line_end=31,
-                # The fix drops the closing } of the function: must be marked failed, no diff.
-                fix_edits=[
-                    {
-                        "line_start": 31,
-                        "line_end": 33,
-                        "replacement": '        require(msg.sender == owner, "not owner");',
-                    }
-                ],
-            ),
-            _finding(
-                title="Overflow when adding rewards",
-                severity="high",
-                category="arithmetic",
-                function="calculateReward",
-                line_start=41,
-                line_end=41,
-            ),
-            _finding(
-                title="Wrong severity",
-                severity="critical",
-                category="other",
-                line_start=1,
-                line_end=1,
-            ),
-        ]
-    }
+REPLY = sheet_reply(
+    _finding(
+        title="Anyone can change the owner",
+        severity="high",
+        category="access_control",
+        function="setOwner",
+        line_start=26,
+        line_end=27,
+        fix_edits=[
+            {
+                "line_start": 26,
+                "line_end": 26,
+                "replacement": "    function setOwner(address newOwner) external {\n"
+                '        require(msg.sender == owner, "not owner");',
+            }
+        ],
+    ),
+    _finding(
+        title="Reentrancy on withdrawal",
+        severity="high",
+        category="reentrancy",
+        function="withdrawAll",
+        line_start=21,
+        line_end=23,
+        fix_edits=[
+            {
+                "line_start": 20,
+                "line_end": 20,
+                "replacement": '        require(amount > 0, "nothing to withdraw");\n'
+                "        balances[msg.sender] = 0;",
+            },
+            {"line_start": 23, "line_end": 23, "replacement": ""},
+        ],
+    ),
+    _finding(
+        title="tx.origin authentication",
+        severity="medium",
+        category="tx_origin",
+        function="emergencyWithdraw",
+        line_start=31,
+        line_end=31,
+        # The fix drops the closing } of the function: must be marked failed, no diff.
+        fix_edits=[
+            {
+                "line_start": 31,
+                "line_end": 33,
+                "replacement": '        require(msg.sender == owner, "not owner");',
+            }
+        ],
+    ),
+    _finding(
+        title="Overflow when adding rewards",
+        severity="high",
+        category="arithmetic",
+        function="calculateReward",
+        line_start=41,
+        line_end=41,
+    ),
+    _finding(
+        title="Wrong severity",
+        severity="critical",
+        category="other",
+        line_start=1,
+        line_end=1,
+    ),
 )
+SECOND_LOOK = sheet_reply()
 
 
-def test_c1_scan_of_simple_vault() -> None:
+def test_c2a_v2_scan_of_simple_vault() -> None:
     source = FIXTURE.read_text(encoding="utf-8")
     container = build_in_memory(
         compiler=FakeCompiler(),
         static_analyzer=FakeStaticAnalyzer(),
-        llm=ScriptedLlmAdapter([REPLY]),
+        llm=ScriptedLlm([REPLY, SECOND_LOOK]),
     )
     run = container.scan_contract.execute(
         ScanRequest(
             files=(SourceFile("SimpleVault.sol", source),),
             main_path="SimpleVault.sol",
-            config=ScanConfig.C1,
+            config=ScanConfig.C2A_V2,
         )
     )
 
@@ -152,7 +150,7 @@ def test_c1_scan_of_simple_vault() -> None:
 # ---- Real storage (SQLite, blob store, run log) and rerun from cache ----
 
 
-def _app(var_dir: Path, inner: ScriptedLlmAdapter) -> AppContainer:
+def _app(var_dir: Path, inner: ScriptedLlm) -> AppContainer:
     settings = Settings(
         google_api_key=None,
         gemini_model="scripted",
@@ -171,15 +169,15 @@ def test_rerun_from_cache_gives_the_same_result_and_is_audited(tmp_path: Path) -
     request = ScanRequest(
         files=(SourceFile("SimpleVault.sol", source),),
         main_path="SimpleVault.sol",
-        config=ScanConfig.C1,
+        config=ScanConfig.C2A_V2,
     )
-    inner = ScriptedLlmAdapter([REPLY])
+    inner = ScriptedLlm([REPLY, SECOND_LOOK])
     first = _app(tmp_path, inner).scan_contract.execute(request)
 
     # Reopen from scratch like a new process: data must remain, the LLM is not called again.
-    app = _app(tmp_path, ScriptedLlmAdapter([]))
+    app = _app(tmp_path, ScriptedLlm([]))
     second = app.scan_contract.execute(request)
-    assert len(inner.requests) == 1
+    assert len(inner.requests) == 2
     assert second.id != first.id
     assert [finding_to_dict(f) for f in second.findings] == [
         finding_to_dict(f) for f in first.findings
@@ -197,16 +195,19 @@ def test_rerun_from_cache_gives_the_same_result_and_is_audited(tmp_path: Path) -
 
     check = app.verify_audit.execute()
     assert check.ok
-    assert check.events == 7  # 2 x (requested, llm.called, completed) + 1 exported
+    assert check.events == 9  # 2 x (requested, 2 x llm.called, completed) + 1 exported
 
     log = (tmp_path / "runs" / f"{second.id}.jsonl").read_text(encoding="utf-8").splitlines()
     kinds = [json.loads(line)["kind"] for line in log]
-    assert [k for k in kinds if k != "finding.verified"] == [
+    steps = [k for k in kinds if not k.startswith(("finding.", "review."))]
+    assert steps == [
         "environment",
         "scan.started",
         "compile",
         "step",  # static analysis skipped
         "llm.request",
+        "llm.call",
+        "llm.request",  # second look
         "llm.call",
         "step",  # reasoning
         "step",  # verification

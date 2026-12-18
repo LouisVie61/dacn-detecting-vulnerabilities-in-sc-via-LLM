@@ -104,7 +104,7 @@ def test_manifest_keeps_decoys_and_omits_the_key_when_empty(tmp_path: Path) -> N
     from vulnbench.adapters.outbound.storage.manifest_store_adapter import (
         LocalFsManifestStore,
     )
-    from vulnbench.application.dto.benchmark import BenchmarkManifest, ManifestSample
+    from vulnbench.application.dto.dataset import BenchmarkManifest, ManifestSample
     from vulnbench.domain.value_objects.dataset_layer import DatasetSplit
 
     pair = SelfBuiltSource(L5_DATA, seed=1).load()[:2]

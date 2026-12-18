@@ -16,7 +16,7 @@ from vulnbench.adapters.outbound.storage.benchmark_state_adapter import (
 from vulnbench.adapters.outbound.storage.manifest_store_adapter import (
     LocalFsManifestStore,
 )
-from vulnbench.application.dto.benchmark import BenchmarkManifest, ManifestSample, SourceRevision
+from vulnbench.application.dto.dataset import BenchmarkManifest, ManifestSample, SourceRevision
 from vulnbench.application.ports.outbound.benchmark_checkpoint_port import (
     BenchmarkRunInfo,
     SampleCheckpoint,
@@ -29,6 +29,8 @@ from vulnbench.application.ports.outbound.quota_budget_port import QuotaLimits
 from vulnbench.domain.value_objects.dataset_layer import CutoffSide, DatasetSplit
 from vulnscan.adapters.outbound.llm.gemini_llm_adapter import quota_hint
 from vulnscan.application.ports.outbound.reasoning.llm_port import (
+    LlmCallFailed,
+    LlmEmptyResponse,
     LlmMessage,
     LlmQuotaExhausted,
     LlmRequest,
@@ -148,7 +150,7 @@ def test_sqlite_budget_is_per_model_and_per_quota_day(tmp_path: Path) -> None:
 
 def test_sqlite_checkpoints_round_trip(tmp_path: Path) -> None:
     store = SqliteBenchmarkCheckpoints(tmp_path / "b.sqlite3")
-    info = BenchmarkRunInfo("r", "m", "sha", "C1", "gm", "dev", False, True, T0)
+    info = BenchmarkRunInfo("r", "m", "sha", "C2a-v2", "gm", "dev", False, True, T0)
     store.save_run(info)
     cp = SampleCheckpoint("r", "s", SampleState.DONE, "scan", 1, None, 1, 10, 2, 1.5, T0)
     store.save(cp)
@@ -232,3 +234,48 @@ def test_one_projects_refusal_does_not_block_another(tmp_path: Path) -> None:
     other.complete(REQUEST)
     assert budget.today("m@A").exhausted and not budget.today("m@B").exhausted
     assert (budget.today("m@B").calls, budget.today("m").calls) == (1, 0)
+
+
+def test_budgeted_adapter_counts_resends_and_paid_empty_answers() -> None:
+    resent = LlmResponse("{}", "m", LlmUsage(100, 10), provider_errors=("503", "503"))
+    empty = LlmEmptyResponse("no text", ("503", "no text"), LlmUsage(70, 5))
+
+    class _Scripted:
+        def __init__(self) -> None:
+            self.answers: list[LlmResponse | LlmCallFailed] = [resent, empty]
+
+        def complete(self, request: LlmRequest) -> LlmResponse:
+            answer = self.answers.pop(0)
+            if isinstance(answer, LlmCallFailed):
+                raise answer
+            return answer
+
+    budget = MemoryBudget()
+    llm = BudgetedLlmAdapter(_Scripted(), "m", budget, QuotaLimits())
+    llm.complete(REQUEST)
+    with pytest.raises(LlmEmptyResponse):
+        llm.complete(REQUEST)
+    used = budget.today("m")
+    assert (used.calls, used.input_tokens, used.output_tokens) == (5, 170, 15)
+
+
+def test_quota_day_adds_up_requests(tmp_path: Path) -> None:
+    budget = SqliteQuotaBudget(tmp_path / "bench.sqlite3")
+    budget.record("m", 10, 1, requests=3)
+    budget.record("m", 10, 1)
+    assert budget.today("m").calls == 4
+
+
+def test_failed_requests_count_against_tokens_per_minute() -> None:
+    class _Resent:
+        def complete(self, request: LlmRequest) -> LlmResponse:
+            return LlmResponse("{}", "m", LlmUsage(100, 5), provider_errors=("503", "503"))
+
+    clock = _Clock()
+    llm = BudgetedLlmAdapter(
+        _Resent(), "m", MemoryBudget(), QuotaLimits(tpm=350, safety=1.0),
+        sleep=clock.sleep, clock=clock,
+    )  # fmt: skip
+    llm.complete(REQUEST)  # 100 reported + 2 failed requests estimated at 101 each
+    llm.complete(REQUEST)
+    assert len(clock.slept) == 1

@@ -59,7 +59,7 @@ def test_ungrounded_reasons() -> None:
 
 
 # With AST: 20-line contract, function pay at lines 5-9, function take at lines 11-15.
-LONG = "\n".join(f"// line {i}" for i in range(1, 21)) + "\n"
+LONG = "\n".join(f"uint line{i};" for i in range(1, 21)) + "\n"
 LONG_BUNDLE = CodeBundle((SourceFile("A.sol", LONG),), "A.sol")
 AST = (
     FunctionRange("A.sol", "A", "pay", 5, 9),
@@ -82,9 +82,55 @@ def test_ast_rejects_span_running_far_past_the_function() -> None:
     assert ungrounded_reason(_finding(start=8, end=14), LONG_BUNDLE, AST) is not None
 
 
-def test_ast_rejects_unknown_function_even_if_text_mentions_it() -> None:
-    text = "contract A {\n  // function ghost() is mentioned only in a comment\n}\n"
+def test_unknown_function_is_rejected_even_if_a_comment_mentions_it() -> None:
+    text = "contract A {\n  uint x; // function ghost() is mentioned only in a comment\n}\n"
     bundle = CodeBundle((SourceFile("A.sol", text),), "A.sol")
     ast = (FunctionRange("A.sol", "A", "real", 1, 3),)
-    assert ungrounded_reason(_finding(start=2, end=2, fn="ghost"), bundle) is None  # text
+    assert ungrounded_reason(_finding(start=2, end=2, fn="ghost"), bundle) is not None  # text
     assert ungrounded_reason(_finding(start=2, end=2, fn="ghost"), bundle, ast) is not None
+
+
+WITHOUT_AST = """contract A {
+    uint public total;
+    // constructor() is explained here
+    string note = "function ghost() {}";
+
+    function pay() external {
+        total += 1;
+    }
+
+    function take() external {
+        total -= 1;
+    }
+}
+"""
+
+
+def test_without_an_ast_the_lines_must_still_be_inside_the_function() -> None:
+    bundle = _bundle(WITHOUT_AST)
+    assert ungrounded_reason(_finding(start=7, end=7), bundle) is None
+    reason = ungrounded_reason(_finding(start=11, end=11), bundle)
+    assert reason is not None and "not inside function pay (lines 6-8)" in reason
+
+
+def test_without_an_ast_comments_and_strings_do_not_define_functions() -> None:
+    bundle = _bundle(WITHOUT_AST)
+    for name, line in (("constructor", 2), ("ghost", 4)):
+        assert ungrounded_reason(_finding(start=line, end=line, fn=name), bundle) is not None
+
+
+def test_without_a_function_the_lines_must_hold_code() -> None:
+    bundle = _bundle(WITHOUT_AST)
+    assert ungrounded_reason(_finding(start=2, end=2, fn=None), bundle) is None  # state variable
+    for line in (3, 5, 8):  # comment, blank, closing brace
+        reason = ungrounded_reason(_finding(start=line, end=line, fn=None), bundle)
+        assert reason is not None and "hold no code" in reason
+
+
+def test_how_a_function_name_is_written_does_not_matter() -> None:
+    for name in ("pay()", "pay(uint256, address payable)", "A.pay", "function pay()"):
+        assert ungrounded_reason(_finding(start=6, end=8, fn=name), LONG_BUNDLE, AST) is None, name
+    fallback = (FunctionRange("A.sol", "A", "fallback", 5, 9),)
+    for name in ("()", "() (fallback)", "function()", "<fallback>"):
+        reason = ungrounded_reason(_finding(start=6, end=8, fn=name), LONG_BUNDLE, fallback)
+        assert reason is None, name

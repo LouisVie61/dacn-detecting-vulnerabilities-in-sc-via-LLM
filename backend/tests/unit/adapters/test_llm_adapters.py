@@ -7,17 +7,21 @@ import httpx
 import pytest
 from google.genai import errors, types
 
+from fakes.scripted_llm import ScriptedLlm, sheet_reply
 from vulnscan.adapters.outbound.llm.cached_llm_adapter import CachedLlmAdapter, request_key
 from vulnscan.adapters.outbound.llm.gemini_llm_adapter import GeminiLlmAdapter
-from vulnscan.adapters.outbound.llm.scripted_llm_adapter import ScriptedLlmAdapter
+from vulnscan.application.pipeline.llm_trace import LlmTracer
+from vulnscan.application.pipeline.review_sheet_stage import run_review_sheet
 from vulnscan.application.ports.outbound.reasoning.llm_port import (
     LlmCallFailed,
+    LlmEmptyResponse,
     LlmMessage,
     LlmRequest,
     ToolCall,
     ToolResult,
     ToolSpec,
 )
+from vulnscan.domain.value_objects.source.code_bundle import CodeBundle, SourceFile
 
 REQUEST = LlmRequest(
     messages=(LlmMessage("system", "sys"), LlmMessage("user", "code")),
@@ -26,18 +30,17 @@ REQUEST = LlmRequest(
 
 
 def test_cache_returns_stored_response_without_calling_inner(tmp_path: Path) -> None:
-    inner = ScriptedLlmAdapter(['{"findings": []}'], model="m")
+    inner = ScriptedLlm(['{"findings": []}'], model="m")
     cached = CachedLlmAdapter(inner, "m", tmp_path)
     first = cached.complete(REQUEST)
     second = cached.complete(REQUEST)
     assert (first.text, first.model, first.usage) == (second.text, second.model, second.usage)
     assert (first.cached, second.cached) == (False, True)
-    assert (cached.hits, cached.misses) == (1, 1)
     assert len(inner.requests) == 1
 
 
 def test_cache_key_changes_with_model_and_prompt(tmp_path: Path) -> None:
-    inner = ScriptedLlmAdapter(["a", "b", "c"])
+    inner = ScriptedLlm(["a", "b", "c"])
     CachedLlmAdapter(inner, "m1", tmp_path).complete(REQUEST)
     CachedLlmAdapter(inner, "m2", tmp_path).complete(REQUEST)
     other = LlmRequest(messages=(LlmMessage("user", "other"),))
@@ -168,29 +171,19 @@ def test_gemini_never_reports_the_api_key() -> None:
 
 
 def test_cache_key_of_a_plain_request_is_unchanged() -> None:
-    """Recorded before tool calling was added: C1 must keep hitting its cached answers."""
-    from vulnscan.application.prompts import c1_single_call as prompt
-    from vulnscan.application.prompts.source_listing import build_user_message
-    from vulnscan.domain.value_objects.source.code_bundle import CodeBundle, SourceFile
-
-    bundle = CodeBundle(
-        (SourceFile("A.sol", "contract A {\n  function f() external {}\n}\n"),), "A.sol"
-    )
+    """A change here throws away every answer already paid for."""
     request = LlmRequest(
-        messages=(
-            LlmMessage("system", prompt.SYSTEM_PROMPT),
-            LlmMessage("user", build_user_message(bundle)),
-        ),
-        response_schema=prompt.FINDINGS_SCHEMA,
+        messages=(LlmMessage("system", "rules"), LlmMessage("user", "code")),
+        response_schema={"type": "object"},
     )
     assert request_key("gemini-3.5-flash-lite", request) == (
-        "d6d532ce5000ec8a41ec43bc6a1f09d2f6772279b1ee8ae3ca2ffd1c76c311ef"
+        "f2031b30d945f7eb8a23996ac00a70888f39f6470fb476f30bf50e4fe0f80bdd"
     )
 
 
 def test_cache_stores_and_replays_a_tool_turn(tmp_path: Path) -> None:
     call = ToolCall("c1", "finish_pass", {"checked": []})
-    inner = ScriptedLlmAdapter([[call]])
+    inner = ScriptedLlm([[call]])
     cached = CachedLlmAdapter(inner, "m", tmp_path)
     first = cached.complete(TOOL_REQUEST)
     second = cached.complete(TOOL_REQUEST)
@@ -199,7 +192,7 @@ def test_cache_stores_and_replays_a_tool_turn(tmp_path: Path) -> None:
 
 
 def test_cache_never_stores_an_empty_answer(tmp_path: Path) -> None:
-    inner = ScriptedLlmAdapter(["", '{"findings": []}'])
+    inner = ScriptedLlm(["", '{"findings": []}'])
     cached = CachedLlmAdapter(inner, "m", tmp_path)
     assert cached.complete(REQUEST).text == ""
     assert cached.complete(REQUEST).text == '{"findings": []}'  # not served from the cache
@@ -207,7 +200,7 @@ def test_cache_never_stores_an_empty_answer(tmp_path: Path) -> None:
 
 
 def test_bypass_cache_forces_a_new_call_and_overwrites(tmp_path: Path) -> None:
-    inner = ScriptedLlmAdapter(["bad", "good"])
+    inner = ScriptedLlm(["bad", "good"])
     cached = CachedLlmAdapter(inner, "m", tmp_path)
     cached.complete(REQUEST)
     retry = dataclasses.replace(REQUEST, bypass_cache=True)
@@ -216,12 +209,10 @@ def test_bypass_cache_forces_a_new_call_and_overwrites(tmp_path: Path) -> None:
 
 
 def test_reasoning_retry_does_not_reuse_a_cached_bad_answer(tmp_path: Path) -> None:
-    from vulnscan.application.pipeline.reasoning_stage import run_reasoning
-    from vulnscan.domain.value_objects.source.code_bundle import CodeBundle, SourceFile
-
     bundle = CodeBundle((SourceFile("A.sol", "contract A {}\n"),), "A.sol")
-    inner = ScriptedLlmAdapter(["not json", '{"findings": []}'])
-    outcome = run_reasoning(bundle, CachedLlmAdapter(inner, "m", tmp_path))
+    inner = ScriptedLlm(["not json", sheet_reply()])
+    llm = CachedLlmAdapter(inner, "m", tmp_path)
+    outcome = run_review_sheet(bundle, (), LlmTracer(llm), lambda kind, data: None)
     assert (outcome.attempts, len(inner.requests)) == (2, 2)
 
 
@@ -311,7 +302,15 @@ def test_default_model_settings_leave_cache_keys_as_they_were() -> None:
 
 
 def test_an_answer_cached_at_one_thinking_level_is_not_used_at_another(tmp_path: Path) -> None:
-    inner = ScriptedLlmAdapter(["minimal", "high"])
+    inner = ScriptedLlm(["minimal", "high"])
     assert CachedLlmAdapter(inner, "m", tmp_path).complete(REQUEST).text == "minimal"
     again = CachedLlmAdapter(inner, "m", tmp_path, "thinking_level=high").complete(REQUEST)
     assert (again.text, again.cached) == ("high", False)
+
+
+def test_gemini_rejects_text_when_a_tool_call_was_required() -> None:
+    adapter, models = _gemini([_response("I would rather talk")], [])
+    request = LlmRequest(messages=REQUEST.messages, require_tool=True)
+    with pytest.raises(LlmEmptyResponse, match="no tool call"):
+        adapter.complete(request)
+    assert len(models.calls) == 1

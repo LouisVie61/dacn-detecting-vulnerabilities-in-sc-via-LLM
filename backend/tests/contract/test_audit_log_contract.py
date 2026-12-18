@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from vulnscan.adapters.outbound.storage.in_memory.audit_log_adapter import InMemoryAuditLog
+from fakes.in_memory_storage import InMemoryAuditLog
 from vulnscan.adapters.outbound.storage.sqlite.audit_log_adapter import SqliteAuditLog
 from vulnscan.application.ports.outbound.storage.audit_log_port import (
     AuditAction,
@@ -23,7 +23,7 @@ def _event(target: str, action: AuditAction = "scan.requested") -> AuditEvent:
         action=action,
         target=target,
         input_sha256="h",
-        details={"config": "C1"},
+        details={"config": "C2a-v2"},
     )
 
 

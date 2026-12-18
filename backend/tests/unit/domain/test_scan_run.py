@@ -7,7 +7,7 @@ T0 = datetime(2026, 11, 15, 10, 0, tzinfo=UTC)
 
 
 def _run() -> ScanRun:
-    return ScanRun(id="s1", config="C1", input_hash="h", main_path="A.sol", created_at=T0)
+    return ScanRun(id="s1", config="C2a-v2", input_hash="h", main_path="A.sol", created_at=T0)
 
 
 def test_step_timing_and_finish() -> None:
@@ -15,7 +15,7 @@ def test_step_timing_and_finish() -> None:
     assert all(r.status is StepStatus.PENDING for r in run.steps.values())
     run.start(ScanStep.COMPILE, T0)
     run.complete(ScanStep.COMPILE, T0 + timedelta(seconds=2), "ok")
-    run.skip(ScanStep.STATIC_ANALYSIS, "C1")
+    run.skip(ScanStep.STATIC_ANALYSIS, "C2a-v2")
     run.finish(T0 + timedelta(seconds=5))
     assert run.steps[ScanStep.COMPILE].duration_seconds == 2
     assert run.steps[ScanStep.STATIC_ANALYSIS].status is StepStatus.SKIPPED

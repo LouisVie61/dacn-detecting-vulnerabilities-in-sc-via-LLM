@@ -12,7 +12,6 @@ from vulnbench.domain.services.source_sanitizing import (
     apply_renames,
     blank_comments,
     plan_renames,
-    rename_identifiers,
 )
 from vulnbench.domain.services.stratified_sampling import (
     allocate,
@@ -48,9 +47,10 @@ def test_blank_comments_keeps_lines_and_strings() -> None:
     assert out.splitlines()[6].strip() == "function bug_re_ent1() public {}"
 
 
-def test_rename_identifiers_skips_strings_and_avoids_collisions() -> None:
+def test_renames_skip_strings_and_avoid_collisions() -> None:
     text = 'uint x1; function bug_tmstmp2() { bug_tmstmp2(); string m = "bug_tmstmp2"; }'
-    out, mapping = rename_identifiers(text, lambda n: "bug" in n)
+    mapping = plan_renames([text], lambda n: "bug" in n)
+    out = apply_renames(text, mapping)
     assert mapping == {"bug_tmstmp2": "x2"}
     assert out.count("x2()") == 2 and '"bug_tmstmp2"' in out
 
@@ -132,3 +132,14 @@ def test_sample_rejects_label_past_end_of_file() -> None:
             source_date=date(2020, 1, 1),
             date_basis="test",
         )
+
+
+def test_one_to_one_counts_a_finding_for_one_label_only() -> None:
+    labels = [_label((10,)), _label((12,)), _label((40,))]
+    wide = FindingRef("F1", "A.sol", 9, 13, V.REENTRANCY)
+    r = match_findings(labels, [wide], tolerance=0)
+    assert r.labels_detected_strict == {0, 1}
+    assert len(r.labels_one_to_one) == 1
+    # Another finding on line 10 only: the wide one is moved to the label it alone can cover.
+    r = match_findings(labels, [wide, FindingRef("F2", "A.sol", 10, 10, V.REENTRANCY)], 0)
+    assert r.labels_one_to_one == {0, 1}

@@ -3,15 +3,15 @@ from datetime import UTC, datetime
 
 from fakes import FakeCompiler
 from fakes.benchmark_fakes import MemoryManifestStore, make_sample
-from vulnbench.application.dto.benchmark import (
+from vulnbench.application.dto.dataset import (
     BenchmarkManifest,
     BuildDatasetRequest,
     DeriveDatasetRequest,
     ManifestSample,
 )
 from vulnbench.application.experiments.dataset_plan import DatasetPlan, LayerPlan
-from vulnbench.application.usecases.build_dataset import BuildDataset
-from vulnbench.application.usecases.derive_dataset import DeriveDataset
+from vulnbench.application.usecases.dataset.build_dataset import BuildDataset
+from vulnbench.application.usecases.dataset.derive_dataset import DeriveDataset
 from vulnbench.domain.value_objects.dataset_layer import (
     CutoffSide,
     DatasetLayer,
@@ -140,7 +140,7 @@ def test_derive_refuses_to_drop_an_unknown_id() -> None:
 def test_build_drops_candidates_the_analyzer_cannot_run_on() -> None:
     class Source:
         def revision(self):  # type: ignore[no-untyped-def]
-            from vulnbench.application.dto.benchmark import SourceRevision
+            from vulnbench.application.dto.dataset import SourceRevision
 
             return SourceRevision("fake", "u", "c")
 

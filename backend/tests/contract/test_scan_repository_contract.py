@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from vulnscan.adapters.outbound.storage.in_memory.scan_repository_adapter import (
+from fakes.in_memory_storage import (
     InMemoryScanRepository,
 )
 from vulnscan.adapters.outbound.storage.sqlite.scan_repository_adapter import (
@@ -59,16 +59,22 @@ def _finding(fid: str) -> Finding:
         fix_diff="--- a/A.sol\n+++ b/A.sol\n",
         fix_check=FixCheck.NOT_FIXED,
         fix_warnings=("Fix removes a guard line: require(x);",),
+        note=True,
     )
 
 
 def _run(scan_id: str = "s1", main: str = "A.sol", h: str = "h1", minutes: int = 0) -> ScanRun:
     run = ScanRun(
-        scan_id, "C1", h, main, T0 + timedelta(minutes=minutes), sources=(SourceFile(main, CODE),)
+        scan_id,
+        "C2a-v2",
+        h,
+        main,
+        T0 + timedelta(minutes=minutes),
+        sources=(SourceFile(main, CODE),),
     )
     run.start(ScanStep.COMPILE, run.created_at)
     run.complete(ScanStep.COMPILE, run.created_at + timedelta(seconds=1), "ok, solc 0.8.19")
-    run.skip(ScanStep.STATIC_ANALYSIS, "C1")
+    run.skip(ScanStep.STATIC_ANALYSIS, "C2a-v2")
     run.compilation = CompilationResult(
         CompileStatus.OK, "0.8.19", (), (FunctionRange("A.sol", "A", "f", 2, 2),)
     )
@@ -87,7 +93,7 @@ def test_round_trip_keeps_every_field(repo: ScanRepositoryPort) -> None:
 
 
 def test_save_updates_progress(repo: ScanRepositoryPort) -> None:
-    run = ScanRun("s1", "C1", "h1", "A.sol", T0, sources=(SourceFile("A.sol", CODE),))
+    run = ScanRun("s1", "C2a-v2", "h1", "A.sol", T0, sources=(SourceFile("A.sol", CODE),))
     repo.save(run)
     run.start(ScanStep.COMPILE, T0)
     repo.save(run)
@@ -117,7 +123,7 @@ def test_list_newest_first_with_paging_and_query(repo: ScanRepositoryPort) -> No
 
 
 def test_fail_unfinished_marks_running_scans(repo: ScanRepositoryPort) -> None:
-    running = ScanRun("s1", "C1", "h1", "A.sol", T0, sources=(SourceFile("A.sol", CODE),))
+    running = ScanRun("s1", "C2a-v2", "h1", "A.sol", T0, sources=(SourceFile("A.sol", CODE),))
     running.start(ScanStep.REASONING, T0)
     repo.save(running)
     done = _run("s2")

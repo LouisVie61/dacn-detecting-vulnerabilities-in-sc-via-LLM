@@ -1,9 +1,9 @@
 from collections.abc import Mapping, Sequence
 
-from vulnbench.application.dto.benchmark import GradeSheetRequest
+from vulnbench.application.dto.grading import GradeSheetRequest
 from vulnbench.application.ports.outbound.grading_store_port import GradingSheet, SheetLocation
-from vulnbench.application.usecases.build_grade_sheet import BuildGradeSheet
-from vulnbench.application.usecases.read_grades import ReadGrades
+from vulnbench.application.usecases.grading.build_grade_sheet import BuildGradeSheet
+from vulnbench.application.usecases.grading.read_grades import ReadGrades
 
 
 def _row(
@@ -11,7 +11,7 @@ def _row(
 ) -> dict[str, object]:
     return {
         "run_name": run,
-        "config": "C1",
+        "config": "C2a-v2",
         "sample_id": f"s{i}:{variant}",
         "scan_id": f"scan{i}",
         "finding_id": f"F-{i:02d}",
@@ -58,7 +58,7 @@ def test_sheet_is_blind_and_reproducible() -> None:
     shown = {r[1]: r[6] for r in first.saved.rows}
     assert shown["main contract"] == "main.sol is unsafe"
     assert "reentrancy_bonus.sol" in shown  # multi-file layer keeps the name
-    assert "C1" not in str(first.saved.rows)
+    assert "C2a-v2" not in str(first.saved.rows)
 
 
 def test_sample_leaves_out_original_when_clean_twin_is_there() -> None:

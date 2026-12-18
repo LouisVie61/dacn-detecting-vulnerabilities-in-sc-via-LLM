@@ -1,14 +1,13 @@
-import json
 from datetime import UTC, datetime, timedelta
 from itertools import count
 
 import pytest
 
 from fakes import FakeCompiler, FakeStaticAnalyzer
-from vulnscan.adapters.outbound.llm.scripted_llm_adapter import ScriptedLlmAdapter
+from fakes.in_memory_container import Container, build_in_memory
+from fakes.scripted_llm import ScriptedLlm, sheet_reply
 from vulnscan.application.dto.scan_request import ScanRequest
 from vulnscan.application.experiments.configurations import ScanConfig
-from vulnscan.bootstrap.container import Container, build_in_memory
 from vulnscan.domain.entities.finding import Finding
 from vulnscan.domain.entities.scan_run import ScanStatus
 from vulnscan.domain.value_objects.assessment.severity import Severity
@@ -39,7 +38,7 @@ def _container(
     return build_in_memory(
         compiler=FakeCompiler(),
         static_analyzer=analyzer or FakeStaticAnalyzer([STATIC]),
-        llm=ScriptedLlmAdapter(replies or []),
+        llm=ScriptedLlm(replies or []),
         clock=lambda: t0 + timedelta(seconds=next(ticks)),
         new_id=lambda: "scan-1",
     )
@@ -62,9 +61,9 @@ def test_c0_uses_static_analysis_only() -> None:
     assert c.artifacts.keys() == [f"inputs/{run.input_hash}/A.sol"]
 
 
-def test_c1_skips_static_analysis() -> None:
-    c = _container(replies=[json.dumps({"findings": []})])
-    run = c.scan_contract.execute(_request(ScanConfig.C1))
+def test_c2a_v2_skips_static_analysis() -> None:
+    c = _container(replies=[sheet_reply()])
+    run = c.scan_contract.execute(_request(ScanConfig.C2A_V2))
     assert run.status is ScanStatus.DONE
     assert run.steps[ScanStep.STATIC_ANALYSIS].status is StepStatus.SKIPPED
     assert run.steps[ScanStep.REASONING].status is StepStatus.DONE
@@ -80,9 +79,9 @@ def test_c0_fails_when_code_does_not_compile() -> None:
     assert c.audit.events[-1].outcome == "error"
 
 
-def test_c1_still_runs_on_degraded_code() -> None:
-    c = _container(replies=[json.dumps({"findings": []})])
-    run = c.scan_contract.execute(_request(ScanConfig.C1, code="contract A {"))
+def test_c2a_v2_still_runs_on_degraded_code() -> None:
+    c = _container(replies=[sheet_reply()])
+    run = c.scan_contract.execute(_request(ScanConfig.C2A_V2, code="contract A {"))
     assert run.status is ScanStatus.DONE
     assert run.compilation is not None
     assert not run.compilation.ok
@@ -90,7 +89,7 @@ def test_c1_still_runs_on_degraded_code() -> None:
 
 def test_llm_failure_stops_the_scan() -> None:
     c = _container(replies=["oops", "still oops"])
-    run = c.scan_contract.execute(_request(ScanConfig.C1))
+    run = c.scan_contract.execute(_request(ScanConfig.C2A_V2))
     assert run.status is ScanStatus.FAILED
     assert run.steps[ScanStep.REASONING].status is StepStatus.FAILED
     assert run.steps[ScanStep.VERIFICATION].status is StepStatus.PENDING
@@ -105,10 +104,10 @@ def test_unexpected_crash_marks_the_scan_failed_instead_of_stuck() -> None:
     c = build_in_memory(
         compiler=_CrashingCompiler(),
         static_analyzer=FakeStaticAnalyzer(),
-        llm=ScriptedLlmAdapter([]),
+        llm=ScriptedLlm([]),
         new_id=lambda: "scan-1",
     )
-    request = _request(ScanConfig.C1)
+    request = _request(ScanConfig.C2A_V2)
     run = c.scan_contract.submit(request)
     with pytest.raises(RuntimeError):
         c.scan_contract.process(run, request)

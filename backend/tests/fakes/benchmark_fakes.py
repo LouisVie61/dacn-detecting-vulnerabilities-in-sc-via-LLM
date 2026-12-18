@@ -3,7 +3,7 @@
 from dataclasses import replace
 from datetime import date
 
-from vulnbench.application.dto.benchmark import BenchmarkManifest
+from vulnbench.application.dto.dataset import BenchmarkManifest
 from vulnbench.application.ports.outbound.benchmark_checkpoint_port import (
     BenchmarkRunInfo,
     SampleCheckpoint,
@@ -94,11 +94,11 @@ class MemoryBudget:
     def today(self, model: str) -> QuotaUsage:
         return self.usage.get(model, QuotaUsage())
 
-    def record(self, model: str, input_tokens: int, output_tokens: int) -> None:
+    def record(self, model: str, input_tokens: int, output_tokens: int, requests: int = 1) -> None:
         u = self.today(model)
         self.usage[model] = replace(
             u,
-            calls=u.calls + 1,
+            calls=u.calls + requests,
             input_tokens=u.input_tokens + input_tokens,
             output_tokens=u.output_tokens + output_tokens,
         )

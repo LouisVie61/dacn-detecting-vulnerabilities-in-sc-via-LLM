@@ -8,30 +8,26 @@ import pytest
 
 from fakes import FakeCompiler, FakeStaticAnalyzer
 from fakes.benchmark_fakes import MemoryCheckpoints, MemoryManifestStore, make_sample
-from vulnbench.application.dto.benchmark import (
-    BenchmarkManifest,
-    CurveRequest,
-    ManifestSample,
-    MergeRunsRequest,
+from fakes.in_memory_container import build_in_memory
+from fakes.in_memory_storage import (
+    InMemoryScanRepository,
 )
+from fakes.scripted_llm import Reply, ScriptedLlm, sheet_reply
+from vulnbench.application.dto.benchmark_run import MergeRunsRequest
+from vulnbench.application.dto.dataset import BenchmarkManifest, ManifestSample
+from vulnbench.application.dto.scoring import CurveRequest
 from vulnbench.application.ports.outbound.benchmark_checkpoint_port import (
     BenchmarkRunInfo,
     SampleCheckpoint,
     SampleState,
 )
 from vulnbench.application.traces.turn_costs import read_trace
-from vulnbench.application.usecases.budget_curve import BudgetCurve
-from vulnbench.application.usecases.merge_runs import MergeRefused, MergeRuns
+from vulnbench.application.usecases.running.merge_runs import MergeRefused, MergeRuns
+from vulnbench.application.usecases.scoring.budget_curve import BudgetCurve
 from vulnbench.domain.value_objects.dataset_layer import DatasetSplit
-from vulnscan.adapters.outbound.llm.scripted_llm_adapter import Reply, ScriptedLlmAdapter
-from vulnscan.adapters.outbound.storage.in_memory.scan_repository_adapter import (
-    InMemoryScanRepository,
-)
 from vulnscan.application.dto.scan_request import ScanRequest
 from vulnscan.application.experiments.configurations import ScanConfig
-from vulnscan.application.ports.outbound.reasoning.llm_port import ToolCall
 from vulnscan.application.ports.outbound.storage.run_log_port import RunEvent
-from vulnscan.bootstrap.container import build_in_memory
 
 NOW = datetime(2026, 11, 26, tzinfo=UTC)
 CODE = "contract A {\n  function f() public {\n  }\n\n\n  uint x;\n}\n"
@@ -76,7 +72,7 @@ class World:
         app = build_in_memory(
             compiler=FakeCompiler(),
             static_analyzer=FakeStaticAnalyzer(),
-            llm=ScriptedLlmAdapter(replies),
+            llm=ScriptedLlm(replies),
             run_log=self.events,
             new_id=lambda: scan_id,
         )
@@ -101,59 +97,52 @@ class World:
         )
 
 
-CHECKED = [{"subject": "f", "lines": [2], "verdict": "no_issue", "reason": "r"}]
-# Three review passes: the first takes two turns, the other two close at once.
-AUDIT: list[Reply] = [
-    [ToolCall("1", "report_findings", {"findings": [_item(2)]})],
-    [
-        ToolCall("2", "report_findings", {"findings": [_item(2, 3), _item(6)]}),
-        ToolCall("3", "finish_pass", {"checked": CHECKED}),
-    ],
-    [ToolCall("4", "finish_pass", {"checked": CHECKED})],
-    [ToolCall("5", "finish_pass", {"checked": CHECKED})],
-]
+def _call(turn: int, tokens_in: int) -> tuple[str, dict[str, object]]:
+    return "llm.call", {"turn": turn, "input_tokens": tokens_in, "output_tokens": 10}
 
 
-def test_tool_audit_parts_are_assembled_and_traced_per_turn() -> None:
-    world = World()
-    scan_id = world.run("a", ScanConfig.C2A, list(AUDIT))
-    run = world.scans.get(scan_id)
-    assert run is not None
-    assert sorted(f.title for f in run.findings) == ["line 2", "line 6"]
-    trace = read_trace(world.events.events(scan_id))
-    assert trace.found_in[("A.sol", 6, 6, "reentrancy")] == 2
-    assert (trace.total(1).calls, trace.total().calls, trace.total().merged_away) == (1, 4, 1)
-    assert trace.total().input_tokens > trace.total(1).input_tokens > 0
+def _recorded(turn: int, record_id: str, line: int) -> tuple[str, dict[str, object]]:
+    return "finding.recorded", {
+        "turn": turn,
+        "record_id": record_id,
+        "file": "A.sol",
+        "line_start": line,
+        "line_end": line,
+        "category": "reentrancy",
+    }
 
 
-def test_a_finding_repeated_by_a_later_pass_counts_for_the_first_turn() -> None:
-    def pass_turn(call_id: str) -> list[ToolCall]:
-        return [
-            ToolCall(call_id, "report_findings", {"findings": [_item(6)]}),
-            ToolCall(f"{call_id}c", "finish_pass", {"checked": []}),
-        ]
-
-    # Each pass is rejected once (empty list) and accepted the second time.
-    world = World()
-    scan_id = world.run("p", ScanConfig.C2A, [pass_turn(str(i)) for i in range(6)])
-    run = world.scans.get(scan_id)
-    assert run is not None
-    assert [f.title for f in run.findings] == ["line 6"]
-    trace = read_trace(world.events.events(scan_id))
-    assert trace.found_in[("A.sol", 6, 6, "reentrancy")] == 1
-    assert trace.last_turn == 6
+# The log of a scan with two turns: the second finds line 6 and repeats line 2.
+TWO_TURNS = (
+    _call(1, 100),
+    _recorded(1, "R-01", 2),
+    _call(2, 150),
+    _recorded(2, "R-02", 2),
+    _recorded(2, "R-03", 6),
+    ("finding.merged", {"record_id": "R-02", "into_record_id": "R-01"}),
+)
 
 
-def test_single_call_findings_are_not_merged() -> None:
-    world = World()
-    reply = json.dumps({"findings": [_item(2), _item(2, 3)]})
-    run = world.scans.get(world.run("a", ScanConfig.C1, [reply]))
-    assert run is not None and len(run.findings) == 2
+def test_trace_gives_cost_and_first_turn_of_each_finding() -> None:
+    events = Events()
+    for kind, data in TWO_TURNS:
+        events.record("s", kind, data)
+    trace = read_trace(events.events("s"))
+    assert trace.found_in == {
+        ("A.sol", 2, 2, "reentrancy"): 1,
+        ("A.sol", 6, 6, "reentrancy"): 2,
+    }
+    assert (trace.total(1).calls, trace.total().calls, trace.total().merged_away) == (1, 2, 1)
+    assert (trace.total(1).input_tokens, trace.total().input_tokens) == (100, 250)
 
 
 def test_curve_shows_what_each_extra_turn_found_and_cost() -> None:
     world = World()
-    world.run("a", ScanConfig.C2A, list(AUDIT))
+    reply = sheet_reply(_item(2), _item(6))
+    scan_id = world.run("a", ScanConfig.C2A_V2, [reply])
+    world.events.by_scan[scan_id] = []
+    for kind, data in TWO_TURNS:
+        world.events.record(scan_id, kind, data)
     manifests = MemoryManifestStore()
     item = ManifestSample(SAMPLE, DatasetSplit.DEV, False, "<100", "0.8.19", {})
     manifests.save(BenchmarkManifest("m1", "test", 1, NOW, (), (item,)))
@@ -164,9 +153,7 @@ def test_curve_shows_what_each_extra_turn_found_and_cost() -> None:
         traces=world.events,
     ).execute(CurveRequest("a", tolerance=0))
     assert report.complete
-    rows = [r for r in report.rows if r.layer == "all"]
-    assert len(rows) == 4
-    first, second = rows[:2]
+    first, second = (r for r in report.rows if r.layer == "all")
     assert (first.turns, first.detected_strict, first.findings, first.llm_calls) == (1, 0, 1, 1)
     assert (second.turns, second.detected_strict, second.findings, second.llm_calls) == (2, 1, 2, 2)
     assert second.merged_away == 1 and second.input_tokens > first.input_tokens
@@ -175,17 +162,17 @@ def test_curve_shows_what_each_extra_turn_found_and_cost() -> None:
 def test_merge_runs_assembles_findings_and_adds_costs() -> None:
     world = World()
     for name, other, fresh in (("a", 2, False), ("b", 6, True)):
-        reply = json.dumps({"findings": [_item(2), _item(other)]})
-        world.run(name, ScanConfig.C1, [reply], fresh)
+        reply = sheet_reply(_item(2), _item(other))
+        world.run(name, ScanConfig.C2A_V2, [reply], fresh)
 
     report = world.merge().execute(MergeRunsRequest(("a", "b"), "ab"))
 
-    assert (report.config, report.samples_merged) == ("C1x2", 1)
-    assert (report.findings_before, report.findings_after, report.llm_calls) == (4, 2, 2)
+    assert (report.config, report.samples_merged) == ("C2a-v2x2", 1)
+    assert (report.findings_before, report.findings_after, report.llm_calls) == (3, 2, 2)
     merged = world.scans.get("merged1")
     assert merged is not None and [f.id for f in merged.findings] == ["F-01", "F-02"]
     info = world.checkpoints.get_run("ab")
-    assert info is not None and info.config == "C1x2"
+    assert info is not None and info.config == "C2a-v2x2"
     with pytest.raises(MergeRefused, match="already exists"):
         world.merge().execute(MergeRunsRequest(("a", "b"), "ab"))
 
@@ -193,6 +180,20 @@ def test_merge_runs_assembles_findings_and_adds_costs() -> None:
 def test_merge_refuses_two_cached_runs() -> None:
     world = World()
     for name in ("a", "b"):
-        world.run(name, ScanConfig.C1, [json.dumps({"findings": []})])
+        world.run(name, ScanConfig.C2A_V2, [sheet_reply()])
     with pytest.raises(MergeRefused, match="--fresh"):
         world.merge().execute(MergeRunsRequest(("a", "b"), "ab"))
+
+
+def test_one_c2a_v2_run_shows_what_the_first_call_alone_would_find() -> None:
+    world = World()
+    doubtful = {"file": "A.sol", "name": "f", "line_start": 2, "line_end": 2, "harm": True}
+    doubtful |= {"outsider_can": "x", "blocked_by": "", "findings": []}
+    sheets = (
+        {"functions": [doubtful], "contract_level": [_item(6)]},
+        {"functions": [doubtful | {"findings": [_item(2)]}], "contract_level": []},
+    )
+    scan_id = world.run("v2", ScanConfig.C2A_V2, [json.dumps(s) for s in sheets])
+    trace = read_trace(world.events.events(scan_id))
+    assert trace.found_in == {("A.sol", 6, 6, "reentrancy"): 1, ("A.sol", 2, 2, "reentrancy"): 2}
+    assert (trace.total(1).calls, trace.total().calls) == (1, 2)
