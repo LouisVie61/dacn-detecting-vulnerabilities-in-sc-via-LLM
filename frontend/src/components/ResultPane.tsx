@@ -1,71 +1,35 @@
-import { useEffect, useMemo, useState } from "react";
-import type { Finding, ScanReport, Severity } from "../api/client";
-import { CATEGORY, FIX_CHECK, formatDateTime, formatSeconds, SEVERITY, SEVERITY_ORDER, STEP } from "../lib/labels";
-import { CategoryBars, SeverityDonut, StepTimes } from "./Charts";
-import { CodeExcerpt, DiffView } from "./CodeBlocks";
+import { useState } from "react";
+import type { Finding, ScanReport } from "../api/client";
+import { type FindingFilter, visibleFindings } from "../lib/findings";
+import { formatCount, formatDateTime, formatSeconds, SEVERITY, SEVERITY_ORDER } from "../lib/labels";
+import { CategoryList, SeverityBar, StepTimes } from "./Charts";
 import { ExportMenu } from "./ExportMenu";
+import { FilePath } from "./FilePath";
+import { FindingDetail } from "./FindingDetail";
 import { Icon } from "./Icon";
+import { ScanProgress } from "./ScanProgress";
+import { SeverityPill } from "./SeverityPill";
 
 const BOX = "min-w-0 rounded-xl border border-line bg-surface";
-
-function useElapsed(since: string, running: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!running) return;
-    const id = window.setInterval(() => setNow(Date.now()), 200);
-    return () => window.clearInterval(id);
-  }, [running]);
-  return Math.max(0, (now - new Date(since).getTime()) / 1000);
-}
-
-function Running({ report }: { report: ScanReport }) {
-  const elapsed = useElapsed(report.scan.created_at, true);
-  return (
-    <div className={`${BOX} grid max-w-2xl gap-5 p-6`}>
-      <div className="flex items-center gap-3">
-        <span className="spin h-5 w-5 rounded-full border-2 border-accent border-t-transparent" aria-hidden="true" />
-        <span className="font-semibold">Scanning{report.scan.main_file}</span>
-        <span className="ml-auto flex items-center gap-1.5 tabular-nums text-ink2">
-          <Icon name="clock" />
-          {formatSeconds(elapsed)}
-        </span>
-      </div>
-      <ol className="grid gap-2" aria-live="polite">
-        {report.steps.map((s) => (
-          <li key={s.step} className="flex items-center gap-3 text-sm">
-            <span
-              className={
-                "h-2.5 w-2.5 rounded-full " +
-                (s.status === "done"
-                  ? "bg-ok"
-                  : s.status === "running"
-                    ? "bg-accent"
-                    : s.status === "failed"
-                      ? "bg-high"
-                      : "border border-dashed border-ink2")
-              }
-            />
-            <span className={s.status === "pending" || s.status === "skipped" ? "text-ink2" : ""}>{STEP[s.step]}</span>
-            <span className="ml-auto text-xs text-ink2">
-              {s.status === "done" ? formatSeconds(s.duration_seconds) : s.status === "skipped" ? "Skipped" : ""}
-            </span>
-          </li>
-        ))}
-      </ol>
-    </div>
-  );
-}
 
 function Failed({ report }: { report: ScanReport }) {
   const messages = report.compilation.messages;
   return (
-    <div className={`${BOX} grid max-w-2xl gap-2 p-6`}>
-      <p className="font-semibold text-high">Could not scan{report.scan.main_file}</p>
-      <p className="text-ink2">{report.scan.failure_reason}</p>
-      {messages.length > 0 && (
-        <pre className="thin overflow-x-auto rounded-md bg-code p-3 font-mono text-xs text-ink2">{messages.join("\n")}</pre>
-      )}
-    </div>
+    <section role="alert" className={`${BOX} grid max-w-2xl grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 p-6`}>
+      <span className="grid h-8 w-8 place-items-center rounded-full bg-high-bg text-high">
+        <Icon name="warn" />
+      </span>
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
+        <h2 className="pt-1 text-base font-semibold wrap-anywhere">
+          Could not scan <span className="font-mono">{report.scan.main_file}</span>
+        </h2>
+        <p className="wrap-anywhere text-ink2">{report.scan.failure_reason}</p>
+        {messages.length > 0 && (
+          <pre className="thin overflow-x-auto rounded-md bg-code p-3 font-mono text-xs text-ink2">{messages.join("\n")}</pre>
+        )}
+        <p className="text-ink2">Your code is still in the editor. Fix the cause, then scan again.</p>
+      </div>
+    </section>
   );
 }
 
@@ -80,16 +44,18 @@ function InfoBar({ report }: { report: ScanReport }) {
           type="button"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
-          className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 rounded-md px-2 py-1.5 text-left hover:bg-surface2"
+          className="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-surface2"
         >
           <Icon name="down" className={"h-4 w-4 shrink-0 text-ink2 transition-transform " + (open ? "" : "-rotate-90")} />
-          <span className="truncate font-mono font-semibold">{scan.main_file}</span>
-          <span className="tabular-nums text-ink2">{report.summary.total} findings</span>
-          <span className="flex items-center gap-1 tabular-nums text-ink2">
-            <Icon name="clock" className="h-3.5 w-3.5" />
-            {formatSeconds(scan.duration_seconds)}
+          <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+            <FilePath path={scan.main_file} />
+            <span className="tabular-nums text-ink2">{formatCount(report.summary.total, "finding")}</span>
+            <span className="flex items-center gap-1 tabular-nums text-ink2">
+              <Icon name="clock" className="h-3.5 w-3.5" />
+              {formatSeconds(scan.duration_seconds)}
+            </span>
+            <span className="hidden tabular-nums text-ink2 md:inline">{formatDateTime(scan.created_at)}</span>
           </span>
-          <span className="hidden tabular-nums text-ink2 md:inline">{formatDateTime(scan.created_at)}</span>
         </button>
         <ExportMenu scanId={scan.id} />
       </div>
@@ -118,156 +84,69 @@ function InfoBar({ report }: { report: ScanReport }) {
   );
 }
 
-function FindingDetail({ finding, report }: { finding: Finding; report: ScanReport }) {
-  const hasDiff = Boolean(finding.fix.diff);
-  const [view, setView] = useState<"diff" | "code">(hasDiff ? "diff" : "code");
-  useEffect(() => setView(hasDiff ? "diff" : "code"), [finding.id, hasDiff]);
-  const source = report.sources.find((s) => s.path === finding.location.file);
-  const { location: loc } = finding;
-  return (
-    <article className="grid min-w-0 content-start gap-5 p-5">
-      <header className="grid gap-1.5">
-        <div className="flex items-center gap-2">
-          <span className={`rounded px-2 py-0.5 text-xs font-semibold ${SEVERITY[finding.severity].pill}`}>
-            {SEVERITY[finding.severity].label}
-          </span>
-          <span className="text-xs text-ink2">{CATEGORY[finding.category] ?? finding.category}</span>
-        </div>
-        <h2 className="text-lg font-semibold">{finding.title}</h2>
-        <span className="font-mono text-sm text-ink2">
-          {loc.file} · {loc.function ? `${loc.function}() · ` : ""}line {loc.line_start}
-          {loc.line_end !== loc.line_start ? `-${loc.line_end}` : ""}
-        </span>
-      </header>
-
-      <div className="overflow-hidden rounded-lg border border-line bg-code">
-        <div className="flex items-center gap-1 border-b border-line px-2 py-1.5">
-          {hasDiff && (
-            <button
-              type="button"
-              aria-pressed={view === "diff"}
-              onClick={() => setView("diff")}
-              className={"rounded px-2.5 py-1 text-xs font-medium " + (view === "diff" ? "bg-surface2 text-ink" : "text-ink2 hover:text-ink")}
-            >
-              Before and after the fix
-            </button>
-          )}
-          <button
-            type="button"
-            aria-pressed={view === "code"}
-            onClick={() => setView("code")}
-            className={"rounded px-2.5 py-1 text-xs font-medium " + (view === "code" ? "bg-surface2 text-ink" : "text-ink2 hover:text-ink")}
-          >
-            Current code
-          </button>
-        </div>
-        {view === "diff" && hasDiff && (
-          <div className="grid gap-2 border-b border-line px-3 py-2 text-xs">
-            <p className={finding.fix.check === "not_fixed" ? "text-med" : "text-ink2"}>
-              {FIX_CHECK[finding.fix.check]}
-            </p>
-            {finding.fix.warnings.map((w) => (
-              <p key={w} className="flex items-start gap-1.5 text-med">
-                <Icon name="warn" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                {w}
-              </p>
-            ))}
-          </div>
-        )}
-        <div className="thin overflow-x-auto">
-          {view === "diff" && finding.fix.diff ? (
-            <DiffView diff={finding.fix.diff} />
-          ) : source ? (
-            <CodeExcerpt content={source.content} lineStart={loc.line_start} lineEnd={loc.line_end} />
-          ) : (
-            <p className="p-4 text-sm text-ink2">No source code to display.</p>
-          )}
-        </div>
-      </div>
-      {finding.fix.check === "failed" && <p className="text-xs text-ink2">{FIX_CHECK.failed}</p>}
-
-      <section className="grid max-w-[72ch] gap-1">
-        <h3 className="font-semibold">Description</h3>
-        <p className="whitespace-pre-line text-ink2">{finding.explanation}</p>
-      </section>
-      {finding.exploit_path.length > 0 && (
-        <section className="grid max-w-[72ch] gap-1">
-          <h3 className="font-semibold">Exploit path</h3>
-          <ol className="grid list-decimal gap-0.5 pl-5 text-ink2">
-            {finding.exploit_path.map((step) => (
-              <li key={step}>{step}</li>
-            ))}
-          </ol>
-        </section>
-      )}
-      <section className="grid max-w-[72ch] gap-1">
-        <h3 className="font-semibold">Fix</h3>
-        <p className="whitespace-pre-line text-ink2">{finding.recommendation}</p>
-      </section>
-    </article>
-  );
+interface Selection {
+  filter: FindingFilter;
+  onFilter: (filter: FindingFilter) => void;
+  current: Finding | null;
+  onSelect: (id: string) => void;
 }
 
-function Results({ report }: { report: ScanReport }) {
-  const [filter, setFilter] = useState<Severity | "notes" | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
-  const list = useMemo(
-    () =>
-      filter === "notes" ? report.notes : report.findings.filter((f) => !filter || f.severity === filter),
-    [report.findings, report.notes, filter],
-  );
-  const current = list.find((f) => f.id === selected) ?? list[0];
+const FILTER = "flex h-8 items-center gap-2 rounded-md px-3 text-sm tabular-nums transition-colors ";
+
+function Results({ report, filter, onFilter, current, onSelect }: { report: ScanReport } & Selection) {
+  const list = visibleFindings(report, filter);
+  const look = (on: boolean) => (on ? "bg-surface2 font-medium text-ink" : "text-ink2 hover:text-ink");
   return (
     <div className="grid gap-4">
       <InfoBar report={report} />
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className={`${BOX} grid gap-3 p-4`}>
-          <h2 className="text-sm font-semibold">By severity</h2>
-          <SeverityDonut summary={report.summary} />
+      {report.summary.total > 0 && (
+        <div className={`${BOX} grid gap-x-8 gap-y-3 px-4 py-3 md:grid-cols-2`}>
+          <SeverityBar summary={report.summary} />
+          <CategoryList summary={report.summary} />
         </div>
-        <div className={`${BOX} grid content-start gap-3 p-4`}>
-          <h2 className="text-sm font-semibold">By category</h2>
-          <CategoryBars summary={report.summary} />
-        </div>
-      </div>
+      )}
       <div className={`${BOX} overflow-hidden`}>
         <div role="group" aria-label="Filter by severity" className="flex flex-wrap gap-1 border-b border-line p-2">
-          {([null, ...SEVERITY_ORDER] as const).map((s) => (
-            <button
-              key={s ?? "all"}
-              type="button"
-              aria-pressed={filter === s}
-              onClick={() => setFilter(s)}
-              className={
-                "flex h-8 items-center gap-2 rounded-md px-3 text-sm tabular-nums " +
-                (filter === s ? "bg-surface2 font-medium text-ink" : "text-ink2 hover:text-ink")
-              }
-            >
-              {s && <span className={`h-2 w-2 rounded-full ${SEVERITY[s].dot}`} />}
-              {s ? SEVERITY[s].label : "All"}
-              <span className="text-ink2">{s ? (report.summary.by_severity[s] ?? 0) : report.summary.total}</span>
-            </button>
-          ))}
+          {([null, ...SEVERITY_ORDER] as const).map((s) => {
+            const n = s ? (report.summary.by_severity[s] ?? 0) : report.summary.total;
+            return (
+              <button
+                key={s ?? "all"}
+                type="button"
+                aria-pressed={filter === s}
+                disabled={s != null && n === 0}
+                onClick={() => onFilter(s)}
+                className={`${FILTER} disabled:cursor-not-allowed disabled:opacity-50 ${look(filter === s)}`}
+              >
+                {s && <span className={`h-2 w-2 rounded-full ${SEVERITY[s].dot}`} />}
+                {s ? SEVERITY[s].label : "All"}
+                <span className="text-ink2">{n}</span>
+              </button>
+            );
+          })}
           {report.notes.length > 0 && (
             <button
               type="button"
               aria-pressed={filter === "notes"}
               title="Good practice and owner risk, not counted as findings"
-              onClick={() => setFilter("notes")}
-              className={
-                "ml-auto flex h-8 items-center gap-2 rounded-md px-3 text-sm tabular-nums " +
-                (filter === "notes" ? "bg-surface2 font-medium text-ink" : "text-ink2 hover:text-ink")
-              }
+              onClick={() => onFilter("notes")}
+              className={`ml-auto ${FILTER} ${look(filter === "notes")}`}
             >
               Notes
               <span className="text-ink2">{report.notes.length}</span>
             </button>
           )}
         </div>
-        {report.findings.length === 0 && filter !== "notes" ? (
-          <p className="p-8 text-center text-ink2">No findings.</p>
+        {list.length === 0 ? (
+          <div className="grid justify-items-center gap-2 p-10 text-center">
+            <span className="grid h-10 w-10 place-items-center rounded-full bg-ok-bg text-ok">
+              <Icon name="check" className="h-5 w-5" />
+            </span>
+            <p className="font-semibold">No findings</p>
+            <p className="max-w-sm text-ink2">The scan found nothing to report. This does not prove the contract is safe.</p>
+          </div>
         ) : (
-          <div className="grid 2xl:grid-cols-[300px_minmax(0,1fr)]">
+          <div className="grid grid-cols-[minmax(0,1fr)] 2xl:grid-cols-[300px_minmax(0,1fr)]">
             <ul aria-label="Findings list" className="grid content-start gap-1 border-b border-line p-2 2xl:border-r 2xl:border-b-0">
               {list.map((f) => {
                 const on = current?.id === f.id;
@@ -276,23 +155,25 @@ function Results({ report }: { report: ScanReport }) {
                     <button
                       type="button"
                       aria-current={on}
-                      onClick={() => setSelected(f.id)}
+                      onClick={() => onSelect(f.id)}
                       className={
-                        "grid w-full gap-0.5 rounded-md border-l-[3px] px-3 py-2 text-left " +
+                        "flex w-full items-start gap-3 rounded-md border-l-[3px] px-3 py-2 text-left transition-colors " +
                         (on ? `bg-surface2 ${SEVERITY[f.severity].edge}` : "border-l-transparent hover:bg-surface2")
                       }
                     >
-                      <span className="font-medium leading-snug">{f.title}</span>
-                      <span className="font-mono text-xs text-ink2">
-                        {f.location.function ?? f.location.file} · line {f.location.line_start}
+                      <span className="grid min-w-0 flex-1 gap-0.5">
+                        <span className="leading-snug font-medium break-words">{f.title}</span>
+                        <span className="font-mono text-xs break-words text-ink2">
+                          {f.location.function ?? f.location.file}, line {f.location.line_start}
+                        </span>
                       </span>
+                      <SeverityPill severity={f.severity} />
                     </button>
                   </li>
                 );
               })}
-              {list.length === 0 && <li className="p-4 text-center text-ink2">No findings at this severity.</li>}
             </ul>
-            {current && <FindingDetail finding={current} report={report} />}
+            {current && <FindingDetail key={current.id} finding={current} report={report} />}
           </div>
         )}
       </div>
@@ -300,19 +181,40 @@ function Results({ report }: { report: ScanReport }) {
   );
 }
 
-export function ResultPane({ report, error }: { report: ScanReport | null; error: string | null }) {
-  if (error) return <p className={`${BOX} max-w-2xl p-6 text-high`}>{error}</p>;
+export function ResultPane({
+  report,
+  error,
+  loading,
+  reconnecting,
+  ...selection
+}: {
+  report: ScanReport | null;
+  error: string | null;
+  /** A scan is open in the address bar, so its report is on the way. */
+  loading: boolean;
+  reconnecting: boolean;
+} & Selection) {
+  if (!report && error)
+    return (
+      <p role="alert" className={`${BOX} max-w-2xl p-6 text-high`}>
+        {error}
+      </p>
+    );
+  if (!report && loading) return <p className="p-6 text-center text-ink2">Loading scan…</p>;
   if (!report)
     return (
-      <div className="grid h-full min-h-[320px] place-items-center text-center text-ink2">
+      <div className="grid h-full min-h-[240px] place-items-center text-center text-ink2">
         <div className="grid max-w-sm gap-2">
           <Icon name="scan" className="mx-auto h-8 w-8" />
-          <p className="font-medium text-ink">No results yet</p>
-          <p className="text-sm">Paste code or drop files or a folder on the left, then click Scan. Results appear here.</p>
+          <p className="text-base font-semibold text-ink">No results yet</p>
+          <p className="text-sm">
+            Paste a contract or drop files into the code input, then select Scan. Findings appear here and are marked on
+            their lines in the code.
+          </p>
         </div>
       </div>
     );
-  if (report.scan.status === "running") return <Running report={report} />;
+  if (report.scan.status === "running") return <ScanProgress report={report} reconnecting={reconnecting} />;
   if (report.scan.status === "failed") return <Failed report={report} />;
-  return <Results key={report.scan.id} report={report} />;
+  return <Results report={report} {...selection} />;
 }

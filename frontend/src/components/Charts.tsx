@@ -1,86 +1,39 @@
-import type { ScanReport, Severity, Step } from "../api/client";
+import type { ScanReport, Step } from "../api/client";
 import { CATEGORY, formatSeconds, SEVERITY, SEVERITY_ORDER, STEP } from "../lib/labels";
 
-const SEVERITY_COLOR: Record<Severity, string> = {
-  high: "var(--high)",
-  medium: "var(--med)",
-  low: "var(--low)",
-  info: "var(--info)",
-};
-
-/** Donut chart by severity: finding count and percentage. */
-export function SeverityDonut({ summary }: { summary: ScanReport["summary"] }) {
-  const total = summary.total;
-  const radius = 38;
-  const circumference = 2 * Math.PI * radius;
-  let offset = 0;
-  const segments = SEVERITY_ORDER.filter((s) => (summary.by_severity[s] ?? 0) > 0).map((s) => {
-    const length = ((summary.by_severity[s] ?? 0) / total) * circumference;
-    const segment = { s, length, offset };
-    offset += length;
-    return segment;
-  });
+/** One bar split by severity, with the count and share of each severity found. Needs at least one finding. */
+export function SeverityBar({ summary }: { summary: ScanReport["summary"] }) {
+  const found = SEVERITY_ORDER.map((s) => ({ s, n: summary.by_severity[s] ?? 0 })).filter(({ n }) => n > 0);
   return (
-    <div className="flex min-w-0 items-center gap-5">
-      <svg viewBox="0 0 100 100" className="h-28 w-28 shrink-0 -rotate-90" role="img" aria-label={`Total ${total} findings`}>
-        <circle cx="50" cy="50" r={radius} fill="none" stroke="var(--surface2)" strokeWidth="12" />
-        {segments.map(({ s, length, offset: o }) => (
-          <circle
-            key={s}
-            cx="50"
-            cy="50"
-            r={radius}
-            fill="none"
-            stroke={SEVERITY_COLOR[s]}
-            strokeWidth="12"
-            strokeDasharray={`${Math.max(length - 1.5, 0)} ${circumference - length + 1.5}`}
-            strokeDashoffset={-o}
-          />
+    <div className="grid min-w-0 content-start gap-2">
+      <div className="flex h-2 gap-0.5 overflow-hidden rounded-full" aria-hidden="true">
+        {found.map(({ s, n }) => (
+          <span key={s} className={`min-w-1 ${SEVERITY[s].dot}`} style={{ flexGrow: n, flexBasis: 0 }} />
         ))}
-        <text
-          x="50"
-          y="50"
-          transform="rotate(90 50 50)"
-          textAnchor="middle"
-          dominantBaseline="central"
-          fill="var(--ink)"
-          fontSize="22"
-          fontWeight="600"
-        >
-          {total}
-        </text>
-      </svg>
-      <ul className="grid min-w-0 flex-1 gap-1.5 text-sm">
-        {SEVERITY_ORDER.map((s) => {
-          const n = summary.by_severity[s] ?? 0;
-          return (
-            <li key={s} className="grid grid-cols-[auto_1fr_auto_auto] items-center gap-2 tabular-nums">
-              <span className={`h-2.5 w-2.5 rounded-sm ${SEVERITY[s].dot}`} />
-              <span className="truncate">{SEVERITY[s].label}</span>
-              <span className="w-5 text-right font-semibold">{n}</span>
-              <span className="w-11 text-right text-ink2">{total ? Math.round((n / total) * 100) : 0}%</span>
-            </li>
-          );
-        })}
+      </div>
+      <ul aria-label="Findings by severity" className="flex flex-wrap gap-x-4 gap-y-1 text-sm tabular-nums">
+        {found.map(({ s, n }) => (
+          <li key={s} className="flex items-center gap-1.5 whitespace-nowrap">
+            <span className={`h-2 w-2 rounded-full ${SEVERITY[s].dot}`} aria-hidden="true" />
+            <span className="font-semibold">{n}</span> {SEVERITY[s].label}
+            <span className="text-ink2">{Math.round((n / summary.total) * 100)}%</span>
+          </li>
+        ))}
       </ul>
     </div>
   );
 }
 
-/** Bars by category. */
-export function CategoryBars({ summary }: { summary: ScanReport["summary"] }) {
-  const rows = Object.entries(summary.by_category).sort((a, b) => b[1] - a[1]);
-  if (rows.length === 0) return <p className="text-sm text-ink2">No findings.</p>;
-  const max = Math.max(...rows.map(([, n]) => n));
+/** Categories found, most frequent first. */
+export function CategoryList({ summary }: { summary: ScanReport["summary"] }) {
+  const rows = Object.entries(summary.by_category)
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1]);
   return (
-    <ul className="grid gap-2 text-sm">
+    <ul aria-label="Findings by category" className="flex min-w-0 flex-wrap content-center gap-x-4 gap-y-1 text-sm tabular-nums">
       {rows.map(([key, n]) => (
-        <li key={key} className="grid grid-cols-[minmax(0,150px)_minmax(0,1fr)_auto] items-center gap-3 tabular-nums">
-          <span className="truncate text-ink2">{CATEGORY[key] ?? key}</span>
-          <span className="h-2 overflow-hidden rounded-full bg-surface2">
-            <span className="block h-full rounded-full bg-accent" style={{ width: `${(n / max) * 100}%` }} />
-          </span>
-          <span className="w-4 text-right font-semibold">{n}</span>
+        <li key={key}>
+          <span className="font-semibold">{n}</span> <span className="text-ink2">{CATEGORY[key] ?? key}</span>
         </li>
       ))}
     </ul>

@@ -1,5 +1,10 @@
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import type { Finding } from "../api/client";
 import { fromDrop, fromInput, keepSolidity, stripCommonRoot, type PickedFile } from "../lib/files";
+import type { LineMark } from "../lib/findings";
+import { moveFocus } from "../lib/keyboard";
+import { formatCount, formatSize } from "../lib/labels";
+import { CodeEditor } from "./CodeEditor";
 import { Icon } from "./Icon";
 
 export interface Draft {
@@ -11,9 +16,10 @@ export interface Draft {
 
 export const EMPTY_DRAFT: Draft = { mode: "paste", code: "", files: [], main: null };
 
-function formatSize(bytes: number): string {
-  return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1).replace(".", ",")} KB`;
-}
+const MODES = [
+  ["paste", "Paste code"],
+  ["upload", "Upload"],
+] as const;
 
 export function InputPane({
   draft,
@@ -21,24 +27,28 @@ export function InputPane({
   onScan,
   busy,
   error,
+  marks,
+  active,
+  onPick,
 }: {
   draft: Draft;
   onChange: (next: Draft) => void;
   onScan: () => void;
   busy: boolean;
   error: string | null;
+  /** Lines with findings in the shown code; empty once the code no longer matches the scan. */
+  marks: LineMark[];
+  active: Finding | null;
+  onPick: (finding: Finding) => void;
 }) {
   const [over, setOver] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const gutter = useRef<HTMLPreElement>(null);
   const picker = useRef<HTMLInputElement>(null);
-  const lineCount = draft.code ? draft.code.split("\n").length : 1;
-  const numbers = useMemo(() => Array.from({ length: lineCount }, (_, i) => i + 1).join("\n"), [lineCount]);
 
   const take = (picked: PickedFile[]) => {
     const files = stripCommonRoot(keepSolidity(picked));
     if (files.length === 0) {
-      setNote("No .sol files in what was just dropped");
+      setNote("No .sol files found. Choose Solidity files, or a folder that contains them.");
       return;
     }
     setNote(null);
@@ -65,23 +75,29 @@ export function InputPane({
     draft.mode === "paste" ? draft.code.trim().length > 0 : draft.files.length > 0 && draft.main != null;
 
   return (
-    <section aria-label="Code input" className="flex min-h-[520px] min-w-0 flex-col border-r border-line bg-surface min-[1100px]:h-screen">
+    <section aria-label="Code input" className="flex h-[55vh] min-h-[360px] min-w-0 flex-col border-b border-line bg-surface min-[1100px]:h-screen min-[1100px]:border-r min-[1100px]:border-b-0">
       <div className="flex h-14 shrink-0 items-center gap-2 border-b border-line px-4">
-        <div role="tablist" aria-label="Input method" className="flex gap-0.5 rounded-lg bg-surface2 p-0.5">
-          {(
-            [
-              ["paste", "Paste code"],
-              ["upload", "Upload"],
-            ] as const
-          ).map(([mode, label]) => (
+        <div
+          role="tablist"
+          aria-label="Input method"
+          className="flex gap-0.5 rounded-lg bg-surface2 p-0.5"
+          onKeyDown={(e) => {
+            const mode = MODES[moveFocus(e, "tab") ?? -1]?.[0];
+            if (mode) onChange({ ...draft, mode });
+          }}
+        >
+          {MODES.map(([mode, label]) => (
             <button
               key={mode}
+              id={`input-tab-${mode}`}
               role="tab"
               type="button"
+              tabIndex={draft.mode === mode ? 0 : -1}
+              aria-controls="input-panel"
               aria-selected={draft.mode === mode}
               onClick={() => onChange({ ...draft, mode })}
               className={
-                "rounded-md px-3 py-1 text-sm font-medium " +
+                "rounded-md px-3 py-1 text-sm font-medium transition-colors " +
                 (draft.mode === mode ? "bg-surface text-ink shadow-sm" : "text-ink2 hover:text-ink")
               }
             >
@@ -92,25 +108,19 @@ export function InputPane({
       </div>
 
       {draft.mode === "paste" ? (
-        <div className="relative grid min-h-0 flex-1 grid-cols-[auto_minmax(0,1fr)] bg-code" {...dragProps}>
-          <pre
-            ref={gutter}
-            aria-hidden="true"
-            className="m-0 select-none overflow-hidden border-r border-line py-3 pr-3 pl-4 text-right font-mono text-[12.5px] leading-[1.7] text-[var(--com)]"
-          >
-            {numbers}
-          </pre>
-          <textarea
-            aria-label="Solidity code"
-            spellCheck={false}
-            wrap="off"
-            value={draft.code}
-            placeholder="Paste Solidity code here, or drop files or a folder"
-            onChange={(e) => onChange({ ...draft, code: e.target.value })}
-            onScroll={(e) => {
-              if (gutter.current) gutter.current.scrollTop = e.currentTarget.scrollTop;
-            }}
-            className="thin block h-full min-h-[440px] w-full resize-none overflow-auto bg-transparent p-3 font-mono text-[12.5px] leading-[1.7] whitespace-pre text-ink outline-none placeholder:text-ink2"
+        <div
+          role="tabpanel"
+          id="input-panel"
+          aria-labelledby="input-tab-paste"
+          className="relative min-h-0 flex-1 bg-code"
+          {...dragProps}
+        >
+          <CodeEditor
+            code={draft.code}
+            onChange={(code) => onChange({ ...draft, code })}
+            marks={marks}
+            active={active}
+            onPick={onPick}
           />
           {over && (
             <div className="pointer-events-none absolute inset-3 grid place-items-center rounded-lg border-2 border-dashed border-accent bg-accent-soft/90 font-semibold text-accent">
@@ -119,13 +129,18 @@ export function InputPane({
           )}
         </div>
       ) : (
-        <div className="thin grid min-h-0 flex-1 content-start gap-4 overflow-auto p-4">
+        <div
+          role="tabpanel"
+          id="input-panel"
+          aria-labelledby="input-tab-upload"
+          className="thin grid min-h-0 flex-1 content-start gap-4 overflow-auto p-4"
+        >
           <button
             type="button"
             onClick={() => picker.current?.click()}
             {...dragProps}
             className={
-              "grid place-items-center gap-3 rounded-xl border-2 border-dashed px-6 py-14 text-center " +
+              "grid place-items-center gap-3 rounded-xl border-2 border-dashed px-6 py-8 text-center transition-colors min-[1100px]:py-14 " +
               (over ? "border-accent bg-accent-soft" : "border-line bg-code hover:border-ink2")
             }
           >
@@ -148,25 +163,34 @@ export function InputPane({
               e.target.value = "";
             }}
           />
-          {note && <p className="text-sm text-med">{note}</p>}
+          {note && <p role="alert" className="text-sm text-med">{note}</p>}
           {draft.files.length > 0 && (
             <div className="grid gap-2">
               <p className="text-xs tabular-nums text-ink2">
-                {draft.files.length} file · {formatSize(total)}
-                {draft.files.length > 1 && " · choose the main file"}
+                {formatCount(draft.files.length, "file")}, {formatSize(total)}.
+                {draft.files.length > 1 && " Choose the main file to scan."}
               </p>
-              <ul className="grid gap-1" role="radiogroup" aria-label="Main file">
-                {draft.files.map((f) => {
+              <ul
+                className="grid gap-1"
+                role="radiogroup"
+                aria-label="Main file"
+                onKeyDown={(e) => {
+                  const file = draft.files[moveFocus(e, "radio") ?? -1];
+                  if (file) onChange({ ...draft, main: file.path });
+                }}
+              >
+                {draft.files.map((f, i) => {
                   const isMain = draft.main === f.path;
                   return (
-                    <li key={f.path}>
+                    <li key={f.path} role="none">
                       <button
                         type="button"
                         role="radio"
                         aria-checked={isMain}
+                        tabIndex={isMain || (draft.main == null && i === 0) ? 0 : -1}
                         onClick={() => onChange({ ...draft, main: f.path })}
                         className={
-                          "flex w-full min-w-0 items-center gap-2 rounded-md border px-3 py-2 text-left text-sm " +
+                          "flex w-full min-w-0 items-center gap-2 rounded-md border px-3 py-2 text-left text-sm transition-colors " +
                           (isMain ? "border-accent bg-accent-soft" : "border-line hover:border-ink2")
                         }
                       >
@@ -185,16 +209,16 @@ export function InputPane({
       )}
 
       <div className="grid shrink-0 gap-2 border-t border-line p-4">
-        {error && <p className="text-sm text-high">{error}</p>}
+        {error && <p role="alert" className="text-sm text-high">{error}</p>}
         <button
           type="button"
           disabled={busy || !ready}
           onClick={onScan}
-          className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-accent text-[15px] font-semibold text-accent-ink hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+          className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-accent text-[15px] font-semibold text-accent-ink transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {busy ? (
             <>
-              <span className="spin h-4 w-4 rounded-full border-2 border-accent-ink border-t-transparent" />
+              <span className="spin h-4 w-4 rounded-full border-2 border-accent-ink border-t-transparent" aria-hidden="true" />
               Scanning…
             </>
           ) : (

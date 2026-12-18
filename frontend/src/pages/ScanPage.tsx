@@ -1,19 +1,38 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { createScan, type UploadFile } from "../api/client";
 import { useScanReport } from "../api/useScanReport";
 import { type Draft, InputPane } from "../components/InputPane";
 import { ResultPane } from "../components/ResultPane";
+import { useDocumentTitle } from "../lib/documentTitle";
 import { nameForPastedCode } from "../lib/files";
+import { currentFinding, type FindingFilter, lineMarks } from "../lib/findings";
+import { formatCount } from "../lib/labels";
+
+/** Below this width the two columns stack, so results open under the input. */
+const STACKED = "(max-width: 1099px)";
 
 /** Scan screen: input on the left, results on the right, no screen change while scanning (mockup v4). */
 export function ScanPage({ draft, setDraft }: { draft: Draft; setDraft: (d: Draft) => void }) {
   const { scanId } = useParams();
   const navigate = useNavigate();
-  const { report, error } = useScanReport(scanId);
+  const { report, error, reconnecting } = useScanReport(scanId);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const submittedHere = useRef(new Set<string>());
+  const results = useRef<HTMLElement>(null);
+  const [filter, setFilter] = useState<FindingFilter>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  useDocumentTitle(report?.scan.main_file ?? null);
+
+  useEffect(() => {
+    setFilter(null);
+    setSelected(null);
+  }, [scanId]);
+
+  useEffect(() => {
+    if (report && window.matchMedia(STACKED).matches) results.current?.scrollIntoView();
+  }, [report?.scan.id, report?.scan.status]);
 
   // Opening a scan from History: put its code in the editor so the user can view and rescan.
   useEffect(() => {
@@ -47,6 +66,16 @@ export function ScanPage({ draft, setDraft }: { draft: Draft; setDraft: (d: Draf
   };
 
   const running = report?.scan.status === "running";
+  const done = report?.scan.status === "done" ? report : null;
+  const current = done && currentFinding(done, filter, selected);
+  // Marks are only right while the editor still shows the scanned file.
+  const mainFile = done?.scan.main_file;
+  const scanned = done?.sources.find((s) => s.path === mainFile)?.content;
+  const inSync = scanned != null && draft.mode === "paste" && draft.code === scanned;
+  const marks = useMemo(
+    () => (done && mainFile && inSync ? lineMarks(done.findings, mainFile) : []),
+    [done, mainFile, inSync],
+  );
   return (
     <div className="grid min-w-0 flex-1 min-[1100px]:grid-cols-[minmax(380px,40%)_minmax(0,1fr)]">
       <InputPane
@@ -55,9 +84,29 @@ export function ScanPage({ draft, setDraft }: { draft: Draft; setDraft: (d: Draf
         onScan={() => void scan()}
         busy={submitting || running}
         error={submitError}
+        marks={marks}
+        active={inSync && current?.location.file === mainFile ? current : null}
+        onPick={(finding) => {
+          setFilter(null);
+          setSelected(finding.id);
+          if (window.matchMedia(STACKED).matches) document.getElementById("finding")?.scrollIntoView();
+        }}
       />
-      <main aria-label="Results" className="thin min-w-0 overflow-y-auto p-4 min-[1100px]:h-screen lg:p-6">
-        <ResultPane report={report} error={error} />
+      <main ref={results} aria-label="Results" className="thin min-w-0 overflow-y-auto p-4 min-[1100px]:h-screen lg:p-6">
+        <h1 className="sr-only">Scan a contract</h1>
+        <p role="status" className="sr-only">
+          {done ? `Scan finished, ${formatCount(done.summary.total, "finding")}` : ""}
+        </p>
+        <ResultPane
+          report={report}
+          error={error}
+          loading={Boolean(scanId)}
+          reconnecting={reconnecting}
+          filter={filter}
+          onFilter={setFilter}
+          current={current}
+          onSelect={setSelected}
+        />
       </main>
     </div>
   );
