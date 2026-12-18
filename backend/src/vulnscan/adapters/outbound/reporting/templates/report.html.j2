@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Report {{ report.scan.main_file }}</title>
+<style>
+:root {
+  --bg: #0d1116; --surface: #141a21; --surface2: #1c232c; --ink: #e4e9ef; --ink2: #8c98a6; --line: #262f3a;
+  --accent: #849af5; --high: #f08078; --high-bg: #3c1d1b; --med: #eeb054; --med-bg: #3a2c14;
+  --low: #7ab2de; --low-bg: #162839; --info: #a0abb6; --info-bg: #222a33; --ok: #6cc891;
+  --code: #10151b; --hl: #383014; --hl-edge: #e0b341; --add: #183424; --del: #3e1e1e;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f4f6f9; --surface: #fff; --surface2: #eff2f6; --ink: #15202b; --ink2: #606c78; --line: #dce1e8;
+    --accent: #2846c7; --high: #c2362f; --high-bg: #fbe9e7; --med: #a86400; --med-bg: #fdf1dc;
+    --low: #2f6f9f; --low-bg: #e5f0f8; --info: #5b6672; --info-bg: #edeff2; --ok: #2e7d4f;
+    --code: #fafbfc; --hl: #fff3cc; --hl-edge: #d9a300; --add: #def5e5; --del: #fce5e3;
+    color-scheme: light;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.55 "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1100px; margin: 0 auto; padding: 32px 16px 64px; display: grid; gap: 24px; }
+h1 { font-size: 22px; margin: 0; }
+h2 { font-size: 16px; margin: 0 0 12px; }
+h3 { font-size: 17px; margin: 0; }
+h4 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink2); margin: 0 0 6px; }
+code, pre, .mono { font-family: "IBM Plex Mono", ui-monospace, Consolas, monospace; font-size: 12.5px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0; }
+.meta { color: var(--ink2); display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.grid2 { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.bar { display: grid; grid-template-columns: 150px 1fr 32px; gap: 10px; align-items: center; margin: 6px 0; }
+.bar span.track { height: 8px; border-radius: 4px; background: var(--surface2); overflow: hidden; }
+.bar span.fill { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
+.bar .n { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.sev { display: inline-block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; padding: 1px 7px; border-radius: 4px; }
+.sev.high { color: var(--high); background: var(--high-bg); } .fill.high { background: var(--high); }
+.sev.medium { color: var(--med); background: var(--med-bg); } .fill.medium { background: var(--med); }
+.sev.low { color: var(--low); background: var(--low-bg); } .fill.low { background: var(--low); }
+.sev.info { color: var(--info); background: var(--info-bg); } .fill.info { background: var(--info); }
+.finding { display: grid; gap: 14px; border-left: 3px solid var(--line); }
+.finding.high { border-left-color: var(--high); } .finding.medium { border-left-color: var(--med); }
+.finding.low { border-left-color: var(--low); } .finding.info { border-left-color: var(--info); }
+.codebox { background: var(--code); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; }
+.codebox table { border-collapse: collapse; width: 100%; }
+.codebox td { padding: 0 12px; white-space: pre; line-height: 1.7; }
+.codebox td.ln { width: 1%; text-align: right; color: var(--ink2); user-select: none; }
+.codebox tr.hit td { background: var(--hl); } .codebox tr.hit td.ln { box-shadow: inset 3px 0 0 var(--hl-edge); color: var(--ink); }
+.codebox tr.add td { background: var(--add); } .codebox tr.del td { background: var(--del); }
+.codebox tr.hunk td { color: var(--ink2); }
+.note { border-left: 3px solid var(--accent); background: var(--surface2); padding: 8px 12px; border-radius: 0 6px 6px 0; }
+.warn { border-left-color: var(--med); }
+ol { margin: 0; padding-left: 20px; }
+p { margin: 0; max-width: 78ch; }
+table.steps { border-collapse: collapse; width: 100%; }
+table.steps td, table.steps th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.steps th { color: var(--ink2); font-weight: 500; font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <header class="card">
+    <h1>Security review report: <span class="mono">{{ report.scan.main_file }}</span></h1>
+    <div class="meta" style="margin-top:8px">
+      <span>{{ report.summary.total }} findings</span>
+      {% if report.scan.duration_seconds is not none %}<span>Run time {{ '%.1f' % report.scan.duration_seconds }} s</span>{% endif %}
+      <span>Configuration {{ report.scan.config }}</span>
+      <span>solc {{ report.compilation.compiler_version or 'unknown' }}</span>
+      <span class="mono">#{{ report.scan.id }}</span>
+    </div>
+    {% if report.scan.status == 'failed' %}<p class="note warn" style="margin-top:12px">Scan stopped midway: {{ report.scan.failure_reason }}</p>{% endif %}
+  </header>
+
+  <section class="grid2">
+    <div class="card">
+      <h2>By severity</h2>
+      {% for key, n in report.summary.by_severity.items() %}
+      <div class="bar"><span>{{ labels.SEVERITY[key] }}</span><span class="track"><span class="fill {{ key }}" style="width: {{ (n / total * 100) | round(1) }}%"></span></span><span class="n">{{ n }}</span></div>
+      {% endfor %}
+    </div>
+    <div class="card">
+      <h2>By category</h2>
+      {% for key, n in report.summary.by_category.items() %}
+      <div class="bar"><span>{{ labels.CATEGORY.get(key, key) }}</span><span class="track"><span class="fill" style="width: {{ (n / total * 100) | round(1) }}%"></span></span><span class="n">{{ n }}</span></div>
+      {% else %}
+      <p class="meta">No findings.</p>
+      {% endfor %}
+    </div>
+  </section>
+
+  {% for f in findings %}
+  <article class="card finding {{ f.severity }}" id="{{ f.id }}">
+    <div>
+      <span class="sev {{ f.severity }}">{{ labels.SEVERITY[f.severity] }}</span>
+      <span class="meta" style="display:inline">{{ f.id }} · {{ labels.CATEGORY.get(f.category, f.category) }}{% if f.origin %} · origin (debug): {{ f.origin }}{% endif %}</span>
+      <h3 style="margin-top:6px">{{ f.title }}</h3>
+      <div class="meta mono">{{ f.location_text }}</div>
+    </div>
+    {% if f.snippet %}
+    <div class="codebox"><table>
+      {% for n, text, hit in f.snippet %}<tr class="{{ 'hit' if hit else '' }}"><td class="ln">{{ n }}</td><td>{{ text }}</td></tr>{% endfor %}
+    </table></div>
+    {% endif %}
+    <div><h4>Issue</h4><p>{{ f.explanation }}</p></div>
+    {% if f.exploit_path %}<div><h4>Exploit path</h4><ol>{% for s in f.exploit_path %}<li>{{ s }}</li>{% endfor %}</ol></div>{% endif %}
+    <div><h4>Fix</h4><p>{{ f.recommendation }}</p></div>
+    {% if f.diff_rows %}
+    <div>
+      <h4>Proposed fix</h4>
+      <p class="note {{ 'warn' if f.fix.check == 'not_fixed' else '' }}" style="margin-bottom:8px">{{ labels.FIX_CHECK[f.fix.check] }}</p>
+      {% for w in f.fix.warnings %}<p class="note warn" style="margin-bottom:8px">Warning: {{ w }}</p>{% endfor %}
+      <div class="codebox"><table>
+        {% for kind, text in f.diff_rows %}<tr class="{{ kind }}"><td>{{ text }}</td></tr>{% endfor %}
+      </table></div>
+    </div>
+    {% elif f.fix.check == 'failed' %}
+    <p class="meta">{{ labels.FIX_CHECK['failed'] }}</p>
+    {% endif %}
+  </article>
+  {% endfor %}
+
+  <section class="card">
+    <h2>Appendix</h2>
+    <h4>Findings not anchored to code</h4>
+    {% if report.ungrounded %}
+    <ul>{% for u in report.ungrounded %}<li>{{ u.finding.title }} <span class="mono meta">({{ u.finding.location.file }}, line {{ u.finding.location.line_start }})</span>: {{ u.reason }}</li>{% endfor %}</ul>
+    {% else %}<p class="meta">None.</p>{% endif %}
+    <h4 style="margin-top:16px">Steps</h4>
+    <table class="steps">
+      <tr><th>Step</th><th>Status</th><th>Time</th><th>Details</th></tr>
+      {% for s in report.steps %}<tr><td>{{ labels.STEP[s.step] }}</td><td>{{ s.status }}</td><td class="mono">{% if s.duration_seconds is not none %}{{ '%.1f' % s.duration_seconds }}s{% endif %}</td><td>{{ s.detail }}</td></tr>{% endfor %}
+    </table>
+  </section>
+</main>
+</body>
+</html>

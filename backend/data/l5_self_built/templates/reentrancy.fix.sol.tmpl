@@ -1,0 +1,13 @@
+    mapping(address => uint256) private {{store}};
+
+    function {{fnIn}}() external payable {
+        {{store}}[msg.sender] += msg.value;
+    }
+
+    function {{fnOut}}() external {
+        uint256 amount = {{store}}[msg.sender];
+        require(amount > 0, "nothing to take");
+        {{store}}[msg.sender] = 0; //@spot
+        (bool ok, ) = msg.sender.call{value: amount}(""); //@spot
+        require(ok, "transfer failed");
+    }

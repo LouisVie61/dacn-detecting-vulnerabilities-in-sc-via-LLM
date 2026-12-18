@@ -1,0 +1,12 @@
+    address private {{keeper}} = msg.sender;
+    mapping(bytes32 => bool) private {{used}};
+
+    function {{fnIn}}() external payable {}
+
+    function {{fnOut}}(address payable to, uint256 amount, uint256 nonce, uint8 v, bytes32 r, bytes32 s) external {
+        bytes32 digest = keccak256(abi.encodePacked(address(this), block.chainid, to, amount, nonce)); //@spot
+        require(!{{used}}[digest], "already used");
+        {{used}}[digest] = true;
+        require(ecrecover(digest, v, r, s) == {{keeper}}, "bad signature");
+        to.transfer(amount);
+    }

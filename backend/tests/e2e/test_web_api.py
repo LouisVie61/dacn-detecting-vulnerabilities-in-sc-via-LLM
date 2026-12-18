@@ -1,0 +1,209 @@
+"""Web API via bootstrap, with fake compile, static analysis and LLM; real storage in a temp dir."""
+
+import json
+from collections.abc import Callable, Iterator
+from concurrent.futures import Executor, Future
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from fakes import FakeCompiler, FakeStaticAnalyzer
+from vulnscan.adapters.outbound.llm.scripted_llm_adapter import ScriptedLlmAdapter
+from vulnscan.bootstrap.container import build_app
+from vulnscan.bootstrap.settings import Settings
+from vulnscan.bootstrap.web_entry import build_web_app
+
+CODE = "pragma solidity ^0.8.19;\ncontract A {\n  function f() external {}\n}\n"
+REPLY = json.dumps(
+    {
+        "findings": [
+            {
+                "title": "Sample finding",
+                "severity": "high",
+                "category": "reentrancy",
+                "file": "A.sol",
+                "function": "f",
+                "line_start": 3,
+                "line_end": 3,
+                "explanation": "e",
+                "recommendation": "r",
+                "exploit_path": ["b1"],
+                "fix_edits": [
+                    {"line_start": 3, "line_end": 3, "replacement": "  function f() internal {}"}
+                ],
+            }
+        ]
+    }
+)
+
+
+class InlineExecutor(Executor):
+    """Run the job as soon as it is submitted: tests do not wait for the background thread."""
+
+    def submit(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Future[Any]:
+        future: Future[Any] = Future()
+        try:
+            future.set_result(fn(*args, **kwargs))
+        except Exception as exc:
+            future.set_exception(exc)
+        return future
+
+
+class HeldExecutor(Executor):
+    """Hold the job back to see the just-accepted state, not yet running."""
+
+    def __init__(self) -> None:
+        self.jobs: list[Callable[[], Any]] = []
+
+    def submit(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Future[Any]:
+        self.jobs.append(lambda: fn(*args, **kwargs))
+        return Future()
+
+
+def _client(tmp_path: Path, replies: list[str], executor: Executor) -> TestClient:
+    settings = Settings(
+        google_api_key=None,
+        gemini_model="scripted",
+        llm_min_interval_seconds=0,
+        var_dir=tmp_path,
+        debug=False,
+    )
+    container = build_app(
+        settings,
+        compiler=FakeCompiler(),
+        static_analyzer=FakeStaticAnalyzer(),
+        llm=ScriptedLlmAdapter(replies),
+    )
+    app, _ = build_web_app(settings, container, executor)
+    return TestClient(app)
+
+
+@pytest.fixture
+def client(tmp_path: Path) -> Iterator[TestClient]:
+    with _client(tmp_path, [REPLY], InlineExecutor()) as c:
+        yield c
+
+
+def _upload(client: TestClient, files: dict[str, str], **form: Any) -> Any:
+    payload = [
+        ("files", (name.split("/")[-1], body.encode(), "text/plain"))
+        for name, body in files.items()
+    ]
+    data: dict[str, Any] = dict(form)
+    if len(files) > 1 or any("/" in n for n in files):
+        data["paths"] = list(files)
+    return client.post("/api/scans", files=payload, data=data)
+
+
+def test_paste_flow_matches_the_ui(client: TestClient) -> None:
+    created = _upload(client, {"A.sol": CODE})
+    assert created.status_code == 202
+    body = created.json()
+    assert body["main_file"] == "A.sol"
+    scan_id = body["id"]
+
+    report = client.get(f"/api/scans/{scan_id}").json()
+    assert report["scan"]["status"] == "done"
+    assert [s["status"] for s in report["steps"]] == ["done", "skipped", "done", "done", "done"]
+    assert report["summary"]["by_severity"]["high"] == 1
+    finding = report["findings"][0]
+    assert finding["fix"]["check"] == "compiled"
+    assert finding["fix"]["diff"].startswith("--- a/A.sol")
+    assert report["sources"] == [{"path": "A.sol", "content": CODE}]
+    assert "origin" not in finding or finding["origin"] is None
+
+    history = client.get("/api/scans", params={"q": "a.sol"}).json()
+    assert history["total"] == 1
+    assert history["items"][0]["by_severity"]["high"] == 1
+
+    exported = client.get(f"/api/scans/{scan_id}/export", params={"format": "html"})
+    assert exported.status_code == 200
+    assert exported.headers["content-type"].startswith("text/html")
+    assert f"A-{scan_id}.html" in exported.headers["content-disposition"]
+    assert "<!doctype html>" in exported.text
+
+
+def test_folder_upload_with_paths_and_main(client: TestClient) -> None:
+    files = {
+        "src/A.sol": CODE,
+        "src/lib/L.sol": "pragma solidity ^0.8.19;\ncontract L {}\n",
+        "README.md": "not solidity",
+    }
+    response = _upload(client, files, main="src/A.sol", config="C0")
+    assert response.status_code == 202, response.text
+    assert response.json()["files"] == ["src/A.sol", "src/lib/L.sol"]
+
+
+@pytest.mark.parametrize(
+    ("files", "form", "code", "message"),
+    [
+        ({"README.md": "x"}, {}, 400, "No .sol files"),
+        ({"A.sol": CODE, "B.sol": CODE}, {}, 400, "choose the main file"),
+        ({"A.sol": CODE}, {"main": "Z.sol"}, 400, "is not in the input"),
+        ({"../evil.sol": CODE}, {"main": "../evil.sol"}, 400, "Invalid path"),
+        ({"A.sol": "x" * 1_000_001}, {}, 413, "exceeds"),
+    ],
+)
+def test_rejects_bad_uploads(
+    client: TestClient, files: dict[str, str], form: dict[str, str], code: int, message: str
+) -> None:
+    response = _upload(client, files, **form)
+    assert response.status_code == code
+    assert message in response.json()["detail"]
+
+
+def test_unknown_scan_and_bad_format(client: TestClient) -> None:
+    assert client.get("/api/scans/nope").status_code == 404
+    assert client.get("/api/scans/..%2Fx").status_code == 404
+    scan_id = _upload(client, {"A.sol": CODE}).json()["id"]
+    assert client.get(f"/api/scans/{scan_id}/export", params={"format": "pdf"}).status_code == 422
+
+
+def test_scan_is_visible_while_queued_and_export_waits(tmp_path: Path) -> None:
+    executor = HeldExecutor()
+    with _client(tmp_path, [REPLY], executor) as client:
+        scan_id = _upload(client, {"A.sol": CODE}).json()["id"]
+        report = client.get(f"/api/scans/{scan_id}").json()
+        assert report["scan"]["status"] == "running"
+        assert {s["status"] for s in report["steps"]} == {"pending"}
+        assert client.get(f"/api/scans/{scan_id}/export").status_code == 409
+
+        executor.jobs[0]()
+        assert client.get(f"/api/scans/{scan_id}").json()["scan"]["status"] == "done"
+        assert client.get(f"/api/scans/{scan_id}/export").status_code == 200
+
+
+def test_llm_failure_ends_as_failed_scan(tmp_path: Path) -> None:
+    with _client(tmp_path, ["not json", "still not json"], InlineExecutor()) as client:
+        scan_id = _upload(client, {"A.sol": CODE}).json()["id"]
+        report = client.get(f"/api/scans/{scan_id}").json()
+        assert report["scan"]["status"] == "failed"
+        assert "not matching the schema" in report["scan"]["failure_reason"]
+
+
+def test_openapi_exposes_the_report_schema(client: TestClient) -> None:
+    schema = client.get("/openapi.json").json()
+    assert {"/api/scans", "/api/scans/{scan_id}", "/api/scans/{scan_id}/export"} <= set(
+        schema["paths"]
+    )
+    assert "ScanReport" in schema["components"]["schemas"]
+
+
+def test_serves_the_built_frontend_with_spa_fallback(tmp_path: Path) -> None:
+    from vulnscan.adapters.inbound.web.app import WebServices, create_app
+
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text("<div id=root></div>", encoding="utf-8")
+    (dist / "assets" / "app.js").write_text("console.log(1)", encoding="utf-8")
+    (tmp_path / "secret.txt").write_text("must not leak", encoding="utf-8")
+    services = WebServices(runner=None, report=None, export=None, history=None)  # type: ignore[arg-type]
+    client = TestClient(create_app(services, static_dir=dist))
+    assert client.get("/").text == "<div id=root></div>"
+    assert client.get("/history").text == "<div id=root></div>"
+    assert client.get("/scan/abc123").text == "<div id=root></div>"
+    assert client.get("/assets/app.js").text == "console.log(1)"
+    assert client.get("/api/khong-co").status_code == 404
+    assert "must not leak" not in client.get("/../secret.txt").text

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>VulnScan</title>
+    <script>
+      // Dark by default; remember the user choice.
+      try {
+        document.documentElement.dataset.theme = localStorage.getItem("vs-theme") || "dark";
+      } catch {
+        /* private mode: keep dark */
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

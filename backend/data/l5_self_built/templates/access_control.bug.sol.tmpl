@@ -1,0 +1,7 @@
+    address private {{keeper}} = msg.sender;
+
+    function {{fnIn}}() external payable {}
+
+    function {{fnOut}}(address payable to) external { //@bug
+        to.transfer(address(this).balance); //@bug
+    }

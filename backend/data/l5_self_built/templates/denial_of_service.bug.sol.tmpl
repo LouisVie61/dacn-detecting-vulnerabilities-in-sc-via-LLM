@@ -1,0 +1,19 @@
+    address[] private {{entrants}};
+    mapping(address => uint256) private {{store}};
+
+    function {{fnIn}}() external payable {
+        if ({{store}}[msg.sender] == 0) {
+            {{entrants}}.push(msg.sender);
+        }
+        {{store}}[msg.sender] += msg.value;
+    }
+
+    function {{fnOut}}() external {
+        for (uint256 i = 0; i < {{entrants}}.length; i++) { //@bug
+            address payee = {{entrants}}[i];
+            uint256 amount = {{store}}[payee];
+            {{store}}[payee] = 0;
+            payable(payee).transfer(amount); //@bug
+        }
+        delete {{entrants}};
+    }

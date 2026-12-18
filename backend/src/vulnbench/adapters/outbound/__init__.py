@@ -1,0 +1,1 @@
+"""Benchmark outbound adapters."""

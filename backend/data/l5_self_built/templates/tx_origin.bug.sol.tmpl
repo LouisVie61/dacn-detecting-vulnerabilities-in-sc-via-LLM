@@ -1,0 +1,8 @@
+    address private {{keeper}} = msg.sender;
+
+    function {{fnIn}}() external payable {}
+
+    function {{fnOut}}(address payable to, uint256 amount) external {
+        require(tx.origin == {{keeper}}, "not allowed"); //@bug
+        to.transfer(amount);
+    }

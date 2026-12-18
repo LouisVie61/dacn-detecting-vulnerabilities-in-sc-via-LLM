@@ -1,0 +1,23 @@
+    address[] private {{entrants}};
+    address private {{keeper}} = msg.sender;
+    bytes32 private {{sealed}};
+
+    function {{fnIn}}() external payable {
+        require(msg.value == 0.01 ether, "wrong fee");
+        {{entrants}}.push(msg.sender);
+    }
+
+    function {{fnSeal}}(bytes32 sealedSeed) external {
+        require(msg.sender == {{keeper}} && {{sealed}} == bytes32(0), "not allowed");
+        {{sealed}} = sealedSeed;
+    }
+
+    function {{fnPick}}(bytes32 seed) external {
+        require({{entrants}}.length > 0, "nobody joined");
+        require(msg.sender == {{keeper}} && keccak256(abi.encodePacked(seed)) == {{sealed}}, "bad seed");
+        uint256 index = uint256(seed) % {{entrants}}.length; //@spot
+        address winner = {{entrants}}[index];
+        delete {{entrants}};
+        {{sealed}} = bytes32(0);
+        payable(winner).transfer(address(this).balance);
+    }
