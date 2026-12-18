@@ -8,7 +8,6 @@ export type Finding = Schemas["Finding"];
 export type Step = Schemas["Step"];
 export type ScanCreated = Schemas["ScanCreated"];
 export type ScanList = Schemas["ScanList"];
-export type ScanListItem = Schemas["ScanListItem"];
 export type Severity = Finding["severity"];
 export type ExportFormat = "json" | "md" | "html";
 
@@ -45,7 +44,7 @@ export interface UploadFile {
   blob: Blob;
 }
 
-/** The server picks how to scan (currently C2a). */
+/** The server picks how to scan. */
 export async function createScan(input: { files: UploadFile[]; main: string }): Promise<ScanCreated> {
   const form = new FormData();
   for (const f of input.files) {

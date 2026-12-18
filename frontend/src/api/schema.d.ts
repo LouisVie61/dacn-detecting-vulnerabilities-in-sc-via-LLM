@@ -79,11 +79,11 @@ export interface components {
             main?: string | null;
             /**
              * Config
-             * @description How to scan. The web UI sends none and gets C2a
-             * @default C2a
+             * @description How to scan. The web UI sends none and gets C2a-v2
+             * @default C2a-v2
              * @enum {string}
              */
-            config: "C0" | "C1" | "C2a";
+            config: "C0" | "C2a-v2";
         };
         /** Compilation */
         Compilation: {
@@ -239,6 +239,8 @@ export interface components {
             summary: components["schemas"]["Summary"];
             /** Findings */
             findings: components["schemas"]["Finding"][];
+            /** Notes */
+            notes: components["schemas"]["Finding"][];
             /** Ungrounded */
             ungrounded: components["schemas"]["Ungrounded"][];
             /** Sources */

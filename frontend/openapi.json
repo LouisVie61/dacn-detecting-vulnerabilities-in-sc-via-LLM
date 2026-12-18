@@ -246,12 +246,11 @@
             "type": "string",
             "enum": [
               "C0",
-              "C1",
-              "C2a"
+              "C2a-v2"
             ],
             "title": "Config",
-            "description": "How to scan. The web UI sends none and gets C2a",
-            "default": "C2a"
+            "description": "How to scan. The web UI sends none and gets C2a-v2",
+            "default": "C2a-v2"
           }
         },
         "type": "object",
@@ -706,6 +705,13 @@
             "type": "array",
             "title": "Findings"
           },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "type": "array",
+            "title": "Notes"
+          },
           "ungrounded": {
             "items": {
               "$ref": "#/components/schemas/Ungrounded"
@@ -729,6 +735,7 @@
           "steps",
           "summary",
           "findings",
+          "notes",
           "ungrounded",
           "sources"
         ],

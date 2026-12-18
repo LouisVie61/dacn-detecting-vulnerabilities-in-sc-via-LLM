@@ -209,11 +209,12 @@ function FindingDetail({ finding, report }: { finding: Finding; report: ScanRepo
 }
 
 function Results({ report }: { report: ScanReport }) {
-  const [filter, setFilter] = useState<Severity | null>(null);
+  const [filter, setFilter] = useState<Severity | "notes" | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const list = useMemo(
-    () => report.findings.filter((f) => !filter || f.severity === filter),
-    [report.findings, filter],
+    () =>
+      filter === "notes" ? report.notes : report.findings.filter((f) => !filter || f.severity === filter),
+    [report.findings, report.notes, filter],
   );
   const current = list.find((f) => f.id === selected) ?? list[0];
   return (
@@ -247,8 +248,23 @@ function Results({ report }: { report: ScanReport }) {
               <span className="text-ink2">{s ? (report.summary.by_severity[s] ?? 0) : report.summary.total}</span>
             </button>
           ))}
+          {report.notes.length > 0 && (
+            <button
+              type="button"
+              aria-pressed={filter === "notes"}
+              title="Good practice and owner risk, not counted as findings"
+              onClick={() => setFilter("notes")}
+              className={
+                "ml-auto flex h-8 items-center gap-2 rounded-md px-3 text-sm tabular-nums " +
+                (filter === "notes" ? "bg-surface2 font-medium text-ink" : "text-ink2 hover:text-ink")
+              }
+            >
+              Notes
+              <span className="text-ink2">{report.notes.length}</span>
+            </button>
+          )}
         </div>
-        {report.findings.length === 0 ? (
+        {report.findings.length === 0 && filter !== "notes" ? (
           <p className="p-8 text-center text-ink2">No findings.</p>
         ) : (
           <div className="grid 2xl:grid-cols-[300px_minmax(0,1fr)]">
