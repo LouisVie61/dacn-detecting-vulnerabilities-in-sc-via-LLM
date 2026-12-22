@@ -9,6 +9,7 @@ from fakes.in_memory_storage import (
     InMemoryAuditLog,
     InMemoryScanRepository,
 )
+from vulnscan.application.ports.outbound.analysis.code_facts_port import CodeFactsPort
 from vulnscan.application.ports.outbound.analysis.compiler_port import CompilerPort
 from vulnscan.application.ports.outbound.analysis.static_analyzer_port import StaticAnalyzerPort
 from vulnscan.application.ports.outbound.reasoning.llm_port import LlmPort
@@ -32,6 +33,7 @@ def build_in_memory(
     clock: Callable[[], datetime] | None = None,
     new_id: Callable[[], str] | None = None,
     run_log: RunLogPort | None = None,
+    code_facts: CodeFactsPort | None = None,
 ) -> Container:
     artifacts = InMemoryArtifactStore()
     scans = InMemoryScanRepository()
@@ -46,5 +48,6 @@ def build_in_memory(
         clock=clock,
         new_id=new_id,
         run_log=run_log,
+        code_facts=code_facts,
     )
     return Container(use_case, artifacts, scans, audit)
