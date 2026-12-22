@@ -1,12 +1,15 @@
 """C0: run all Slither detectors, turn results into Findings."""
 
-import logging
-import tempfile
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
+from vulnscan.adapters.outbound.static_analysis.slither_project import (
+    SlitherProjectError,
+    SolcLocator,
+    slither_project,
+)
 from vulnscan.application.ports.outbound.analysis.static_analyzer_port import StaticAnalysisFailed
 from vulnscan.domain.entities.finding import Finding
 from vulnscan.domain.value_objects.assessment.severity import Severity
@@ -14,8 +17,6 @@ from vulnscan.domain.value_objects.assessment.vulnerability_class import Vulnera
 from vulnscan.domain.value_objects.location.source_span import SourceSpan
 from vulnscan.domain.value_objects.provenance import Origin
 from vulnscan.domain.value_objects.source.code_bundle import CodeBundle
-
-SolcLocator = Callable[[str], tuple[str, Path] | None]
 
 _SEVERITY: Mapping[str, Severity] = MappingProxyType(
     {
@@ -106,41 +107,20 @@ class SlitherAnalyzer:
         self._solc_for = solc_for
 
     def analyze(self, bundle: CodeBundle) -> Sequence[Finding]:
-        resolved = self._solc_for(bundle.main.content)
-        if resolved is None:
-            raise StaticAnalysisFailed("No solc matches the pragma")
-        _, solc_path = resolved
-        with tempfile.TemporaryDirectory(prefix="vulnscan-slither-") as tmp:
-            root = Path(tmp)
-            for source in bundle.files:
-                target = root / source.path
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(source.content.encode("utf-8"))  # keep line endings as-is
-            results, detectors = _run_slither(bundle.main_path, root, solc_path)
-            findings = [_to_finding(r, detectors, root) for r in results]
+        try:
+            with slither_project(bundle, self._solc_for) as (slither, root):
+                results, detectors = _run_detectors(slither)
+                findings = [_to_finding(r, detectors, root) for r in results]
+        except SlitherProjectError as exc:
+            raise StaticAnalysisFailed(str(exc)) from exc
         known = {s.path for s in bundle.files}
         return [f for f in findings if f is not None and f.span.file in known]
 
 
-def _run_slither(main: str, root: Path, solc: Path) -> tuple[list[dict[str, Any]], dict[str, type]]:
-    """`main` is relative to `root`; solc runs from `root` (see the compiler adapter)."""
-    from slither import Slither
+def _run_detectors(slither: Any) -> tuple[list[dict[str, Any]], dict[str, type]]:
     from slither.detectors import all_detectors
     from slither.detectors.abstract_detector import AbstractDetector
 
-    for name in ("Slither", "CryticCompile", "Detectors"):
-        logging.getLogger(name).setLevel(logging.ERROR)
-    try:
-        try:
-            slither = Slither(main, solc=str(solc), solc_working_dir=str(root))
-        except Exception as exc:
-            if "Stack too deep" not in str(exc):
-                raise
-            slither = Slither(
-                main, solc=str(solc), solc_working_dir=str(root), solc_args="--via-ir --optimize"
-            )
-    except Exception as exc:
-        raise StaticAnalysisFailed(f"Slither could not run: {exc}") from exc
     detectors: dict[str, type] = {}
     for obj in vars(all_detectors).values():
         if (
