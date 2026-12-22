@@ -15,6 +15,7 @@ from vulnscan.adapters.outbound.llm.unavailable_llm_adapter import UnavailableLl
 from vulnscan.adapters.outbound.reporting.html_report_adapter import HtmlReportRenderer
 from vulnscan.adapters.outbound.reporting.markdown_report_adapter import MarkdownReportRenderer
 from vulnscan.adapters.outbound.static_analysis.slither_adapter import SlitherAnalyzer
+from vulnscan.adapters.outbound.static_analysis.slither_facts_adapter import SlitherCodeFacts
 from vulnscan.adapters.outbound.storage.local_fs.artifact_store_adapter import (
     LocalFsArtifactStore,
 )
@@ -27,6 +28,7 @@ from vulnscan.adapters.outbound.trace.console_run_log_adapter import ConsoleRunL
 from vulnscan.adapters.outbound.trace.fan_out_run_log_adapter import FanOutRunLog
 from vulnscan.adapters.outbound.trace.printing_audit_log_adapter import PrintingAuditLog
 from vulnscan.adapters.outbound.trace.terminal_writer import TerminalWriter
+from vulnscan.application.ports.outbound.analysis.code_facts_port import CodeFactsPort
 from vulnscan.application.ports.outbound.analysis.compiler_port import CompilerPort
 from vulnscan.application.ports.outbound.analysis.static_analyzer_port import StaticAnalyzerPort
 from vulnscan.application.ports.outbound.reasoning.llm_port import LlmPort
@@ -92,6 +94,7 @@ def build_app(
     *,
     compiler: CompilerPort | None = None,
     static_analyzer: StaticAnalyzerPort | None = None,
+    code_facts: CodeFactsPort | None = None,
     llm: LlmPort | None = None,
     renderers: Mapping[str, ReportRendererPort] | None = None,
     trace_default: str = "off",
@@ -106,6 +109,7 @@ def build_app(
         resolver = SolcVersionResolver.from_solc_select()
         compiler = compiler or CryticCompileCompiler(resolver)
         static_analyzer = static_analyzer or SlitherAnalyzer(resolver.resolve)
+        code_facts = code_facts or SlitherCodeFacts(resolver.resolve)
     if llm is None:
         if settings.google_api_key:
             gemini = GeminiLlmAdapter(
@@ -148,6 +152,7 @@ def build_app(
         scans=scans,
         audit=audit,
         run_log=run_log,
+        code_facts=code_facts,
     )
     return AppContainer(
         compiler=compiler,

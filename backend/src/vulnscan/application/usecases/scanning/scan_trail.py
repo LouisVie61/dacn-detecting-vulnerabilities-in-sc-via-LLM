@@ -17,6 +17,7 @@ from vulnscan.domain.entities.scan_run import ScanRun, ScanStatus
 from vulnscan.domain.value_objects.compilation.compile_status import CompilationResult
 from vulnscan.domain.value_objects.scanning.step_record import ScanStep
 from vulnscan.domain.value_objects.source.code_bundle import CodeBundle
+from vulnscan.domain.value_objects.static_analysis.code_facts import CodeFacts
 
 
 def _brief(finding: Finding) -> dict[str, object]:
@@ -102,6 +103,33 @@ class ScanTrail:
 
     def static_result(self, run: ScanRun, found: Sequence[Finding]) -> None:
         self._run_log.record(run.id, "static.result", {"findings": [_brief(f) for f in found]})
+
+    def facts(self, run: ScanRun, facts: CodeFacts, appendix_chars: int) -> None:
+        """The whole snapshot, so a run can be read and reproduced without Slither."""
+        self._run_log.record(
+            run.id,
+            "facts.result",
+            {
+                "appendix_chars": appendix_chars,
+                "unreadable": [
+                    {"function": f.name, "reason": e.unreadable}
+                    for e in facts.functions
+                    for f in (e.function,)
+                    if e.unreadable is not None
+                ],
+                "facts": [
+                    {
+                        "id": f.id,
+                        "kind": f.kind.value,
+                        "file": f.file,
+                        "lines": list(f.lines),
+                        "text": f.text,
+                    }
+                    for e in facts.functions
+                    for f in e.facts
+                ],
+            },
+        )
 
     def anchored(self, run: ScanRun, finding: Finding) -> None:
         self._run_log.record(

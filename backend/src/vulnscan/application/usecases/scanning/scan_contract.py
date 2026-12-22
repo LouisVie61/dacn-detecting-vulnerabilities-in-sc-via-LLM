@@ -18,6 +18,10 @@ from vulnscan.application.pipeline.review_sheet_stage import (
     ReasoningOutcome,
     run_review_sheet,
 )
+from vulnscan.application.ports.outbound.analysis.code_facts_port import (
+    CodeFactsPort,
+    CodeFactsUnavailable,
+)
 from vulnscan.application.ports.outbound.analysis.compiler_port import CompilerPort
 from vulnscan.application.ports.outbound.analysis.static_analyzer_port import (
     StaticAnalysisFailed,
@@ -30,12 +34,13 @@ from vulnscan.application.ports.outbound.storage.audit_log_port import (
 )
 from vulnscan.application.ports.outbound.storage.run_log_port import NoRunLog, RunLogPort
 from vulnscan.application.ports.outbound.storage.scan_repository_port import ScanRepositoryPort
+from vulnscan.application.prompts.facts_appendix import build_facts_appendix
 from vulnscan.application.usecases.scanning.scan_trail import ScanTrail
 from vulnscan.domain.entities.finding import Finding
 from vulnscan.domain.entities.scan_run import ScanRun, ScanStatus
 from vulnscan.domain.services.review_triage import is_note
 from vulnscan.domain.value_objects.assessment.severity import Severity
-from vulnscan.domain.value_objects.scanning.step_record import ScanStep
+from vulnscan.domain.value_objects.scanning.step_record import ScanStep, StepStatus
 from vulnscan.domain.value_objects.source.code_bundle import CodeBundle
 
 _SEVERITY_ORDER = {s: i for i, s in enumerate(Severity)}
@@ -71,7 +76,9 @@ class ScanContract:
         clock: Callable[[], datetime] | None = None,
         new_id: Callable[[], str] | None = None,
         run_log: RunLogPort | None = None,
+        code_facts: CodeFactsPort | None = None,
     ) -> None:
+        self._code_facts = code_facts
         self._compiler = compiler
         self._static_analyzer = static_analyzer
         self._llm = llm
@@ -131,17 +138,24 @@ class ScanContract:
     def _process(self, run: ScanRun, request: ScanRequest, bundle: CodeBundle) -> ScanRun:
         self._compile(run, bundle)
         findings: list[Finding] = []
+        appendix = ""
         if request.config.uses_static_analysis:
             if not self._static_analysis(run, bundle, findings):
                 self._trail.step(run, ScanStep.STATIC_ANALYSIS)
                 return self._stop(request.actor, run)
+        elif request.config.uses_facts:
+            made = self._facts(run, bundle, request)
+            if made is None:
+                self._trail.step(run, ScanStep.STATIC_ANALYSIS)
+                return self._stop(request.actor, run)
+            appendix = made
         else:
             run.skip(
                 ScanStep.STATIC_ANALYSIS, f"{request.config.value} does not use static analysis"
             )
         self._trail.step(run, ScanStep.STATIC_ANALYSIS)
         if request.config.uses_llm:
-            done = self._reasoning(run, bundle, findings, request)
+            done = self._reasoning(run, bundle, findings, request, appendix)
             self._trail.step(run, ScanStep.REASONING)
             if not done:
                 return self._stop(request.actor, run)
@@ -189,12 +203,52 @@ class ScanContract:
         run.complete(ScanStep.STATIC_ANALYSIS, self._clock(), f"{len(found)} warnings")
         return True
 
+    def _facts(self, run: ScanRun, bundle: CodeBundle, request: ScanRequest) -> str | None:
+        """The Facts appendix ('' when there is nothing to show), or None when the scan stops.
+
+        Like C2a-v2, a scan that cannot get Facts still runs when `keep_partial` (CLI, web): the
+        step is skipped with the reason. A benchmark run fails instead, so a sample without Facts
+        never passes for a sample of this configuration."""
+        compilation = run.compilation
+        if compilation is None or not compilation.ok:
+            run.skip(ScanStep.STATIC_ANALYSIS, "Does not compile, so there are no Facts")
+            return ""
+        if self._code_facts is None:
+            return self._no_facts(run, request, "No Facts reader is configured")
+        run.start(ScanStep.STATIC_ANALYSIS, self._clock())
+        self._scans.save(run)
+        try:
+            facts = self._code_facts.extract(bundle, compilation.functions)
+        except CodeFactsUnavailable as exc:
+            return self._no_facts(run, request, str(exc))
+        appendix = build_facts_appendix(facts)
+        self._trail.facts(run, facts, len(appendix))
+        run.complete(
+            ScanStep.STATIC_ANALYSIS,
+            self._clock(),
+            f"{facts.fact_count} Facts, {len(facts.unreadable_functions())} unreadable functions",
+        )
+        return appendix
+
+    def _no_facts(self, run: ScanRun, request: ScanRequest, reason: str) -> str | None:
+        if request.keep_partial:
+            if run.steps[ScanStep.STATIC_ANALYSIS].status is StepStatus.RUNNING:
+                run.complete(ScanStep.STATIC_ANALYSIS, self._clock(), f"No Facts: {reason}")
+            else:
+                run.skip(ScanStep.STATIC_ANALYSIS, f"No Facts: {reason}")
+            return ""
+        if run.steps[ScanStep.STATIC_ANALYSIS].status is not StepStatus.RUNNING:
+            run.start(ScanStep.STATIC_ANALYSIS, self._clock())
+        run.fail(ScanStep.STATIC_ANALYSIS, self._clock(), reason)
+        return None
+
     def _reasoning(
         self,
         run: ScanRun,
         bundle: CodeBundle,
         out: list[Finding],
         request: ScanRequest,
+        facts_appendix: str = "",
     ) -> bool:
         run.start(ScanStep.REASONING, self._clock())
         self._scans.save(run)
@@ -212,6 +266,7 @@ class ScanContract:
                 emit,
                 bypass_cache=request.bypass_llm_cache,
                 keep_partial=request.keep_partial,
+                facts_appendix=facts_appendix,
             )
         except LlmCallFailed as exc:
             run.fail(ScanStep.REASONING, self._clock(), str(exc))

@@ -26,6 +26,7 @@ from vulnscan.application.ports.outbound.reasoning.llm_port import (
     LlmUsage,
 )
 from vulnscan.application.prompts import c2a_v2_review_sheet as prompt
+from vulnscan.application.prompts.c2b_review_sheet import sheet_prompt
 from vulnscan.application.prompts.function_excerpt import build_excerpt_message
 from vulnscan.application.prompts.source_listing import build_user_message
 from vulnscan.domain.entities.finding import Finding
@@ -69,20 +70,25 @@ def run_review_sheet(
     *,
     bypass_cache: bool = False,
     keep_partial: bool = True,
+    facts_appendix: str = "",
 ) -> ReasoningOutcome:
     """`functions`: ranges from the compiler, empty when it gave none. The findings returned are
     already merged; the unanchored ones are kept, to be set apart later.
 
     When the second call fails (provider error or unreadable answer), `keep_partial` returns what
     the first one found and says so; otherwise the error is raised.
+
+    `facts_appendix` is appended after the code in the first call. Empty means the call is the
+    same as C2a-v2's, character for character.
     """
     ledger = _Ledger(bundle, functions, emit)
+    sheet = sheet_prompt(bool(facts_appendix))
     first = _ask(
         tracer,
-        prompt.SHEET_SYSTEM_PROMPT,
-        build_user_message(bundle),
-        prompt.SHEET_SCHEMA,
-        prompt.SHEET_VERSION,
+        sheet.system,
+        build_user_message(bundle) + facts_appendix,
+        sheet.schema,
+        sheet.version,
         turn=1,
         default_file=bundle.main_path,
         bypass_cache=bypass_cache,
@@ -136,7 +142,7 @@ def run_review_sheet(
         findings=(*ledger.kept, *ledger.unanchored),
         rejected=tuple(ledger.rejected),
         model=first.model,
-        prompt_version=f"{prompt.SHEET_VERSION} + {prompt.SECOND_LOOK_VERSION}",
+        prompt_version=f"{sheet.version} + {prompt.SECOND_LOOK_VERSION}",
         usage=usage,
         attempts=calls,
         note=note,
@@ -188,7 +194,8 @@ class _Ledger:
 
 
 def _event(record_id: str, finding: Finding) -> dict[str, object]:
-    return {
+    cited = {"fact_ids": list(finding.fact_ids)} if finding.fact_ids else {}
+    return cited | {
         "record_id": record_id,
         "title": finding.title,
         "severity": finding.severity.value,

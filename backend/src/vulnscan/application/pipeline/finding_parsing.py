@@ -51,7 +51,16 @@ def parse_finding(item: object, default_file: str) -> Finding:
         exploit_path=tuple(_text_list(item.get("exploit_path", []), "exploit_path")),
         fix_edits=tuple(_fix_edits(item.get("fix_edits", []))),
         origin=Origin.LLM,
+        fact_ids=tuple(_fact_ids(item.get("fact_ids"))),
     )
+
+
+def _fact_ids(value: object) -> list[str]:
+    """Not required: a missing or odd value means none cited. Whether a code exists is checked
+    later, against the Facts that were sent."""
+    if not isinstance(value, list):
+        return []
+    return [v.strip() for v in value if isinstance(v, str) and v.strip()]
 
 
 def _text(item: dict[str, object], key: str) -> str:

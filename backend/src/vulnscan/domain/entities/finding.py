@@ -26,6 +26,7 @@ class Finding:
     fix_check: FixCheck = FixCheck.NONE
     fix_warnings: tuple[str, ...] = ()
     note: bool = False  # kept out of the main list (configurations that separate notes)
+    fact_ids: tuple[str, ...] = ()  # Facts (C2b) the model says it relied on, as it wrote them
 
 
 @dataclass(frozen=True, slots=True)
