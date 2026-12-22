@@ -8,6 +8,7 @@ Detects vulnerabilities in Solidity smart contracts with an LLM as the main reas
 
 - `C0`: plain Slither, the baseline.
 - `C2a-v2` (default): Gemini fills in a review sheet for each function, then looks again at the doubtful functions chosen in code. At most two calls per scan, each retried once.
+- `C2b-F1a` (experimental): as `C2a-v2`, with code facts read from Slither added to the first call. It scored lower than `C2a-v2` in our evaluation and is kept for reference.
 - Checks that every finding points to a real file, function and line, and that suggested fixes compile.
 - Writes JSON, Markdown and HTML reports, keeps the scan history and a hash-chained audit log.
 - Runs from the command line, a web API or a React interface.
